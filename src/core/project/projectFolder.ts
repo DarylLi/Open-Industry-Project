@@ -354,7 +354,8 @@ export function isPartSourceFile(path: string): boolean {
  * Root files (this guide, a README, notes) are excluded: they are inert by design.
  */
 export function unreferencedProjectFiles(files: readonly ProjectFolderFile[]): string[] {
-  const manifestText = files.find((f) => normalizePath(f.path) === PROJECT_MANIFEST)?.contents
+  const found = files.find((f) => normalizePath(f.path) === PROJECT_MANIFEST)?.contents
+  const manifestText = found === undefined ? undefined : withoutBom(found)
   if (typeof manifestText !== 'string') return []
   let m: Record<string, unknown>
   try {
@@ -437,12 +438,21 @@ const SUBDIR_PREFIXES = PROJECT_SUBDIRS.map((d) => `${d}/`)
  * problems (missing manifest, dangling ref, unparseable file) are reported with the offending path;
  * unreferenced files are ignored.
  */
+/**
+ * A text file's contents without a leading UTF-8 byte order mark. Windows PowerShell 5.1's `Out-File` and
+ * `Set-Content -Encoding utf8` write one, and JSON.parse refuses it, so a test or manifest an author wrote that way
+ * would read as "not valid JSON".
+ */
+export function withoutBom<T extends string | Uint8Array>(contents: T): T {
+  return (typeof contents === 'string' && contents.charCodeAt(0) === 0xfeff ? contents.slice(1) : contents) as T
+}
+
 export function folderFilesToProject(
   files: readonly ProjectFolderFile[],
   opts?: { bakePart?: PartBaker },
 ): ProjectValidationResult {
   const byPath = new Map<string, string | Uint8Array>()
-  for (const f of files) byPath.set(normalizePath(f.path), f.contents)
+  for (const f of files) byPath.set(normalizePath(f.path), withoutBom(f.contents))
 
   const manifestText = byPath.get(PROJECT_MANIFEST)
   if (manifestText === undefined) {

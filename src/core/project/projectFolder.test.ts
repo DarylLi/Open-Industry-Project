@@ -158,6 +158,16 @@ describe('folderFilesToProject', () => {
     expect(serializeProject(back)).toBe(serializeProject(normalized))
   })
 
+  it('reads JSON and program files that start with a UTF-8 byte order mark, as PowerShell 5.1 writes them', () => {
+    const project = sampleProject()
+    const plain = projectToFolderFiles(project)
+    const marked = plain.map((f) => (typeof f.contents === 'string' ? { ...f, contents: '\uFEFF' + f.contents } : f))
+    const a = expectValid(folderFilesToProject(plain, { bakePart: testBaker }))
+    const b = expectValid(folderFilesToProject(marked, { bakePart: testBaker }))
+    expect(serializeProject(b)).toBe(serializeProject(a))
+    expect(unreferencedProjectFiles(marked)).toEqual(unreferencedProjectFiles(plain))
+  })
+
   it('folder → project → folder is byte-stable', () => {
     const project: ProjectJSON = {
       ...sampleProject(),

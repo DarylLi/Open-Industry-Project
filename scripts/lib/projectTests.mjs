@@ -4,6 +4,10 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { basename, join, resolve } from 'node:path'
 
+/** A file's text without a leading UTF-8 byte order mark (Windows PowerShell 5.1's Out-File writes one; JSON.parse
+ *  refuses it). The same rule as the project codec's withoutBom. */
+const noBom = (text) => (text.charCodeAt(0) === 0xfeff ? text.slice(1) : text)
+
 /**
  * `--only controls/x.test.json`: a spec file named by its path, read from the project folder or else from the
  * working directory. A control test lives outside tests/ so a plain run stays green, and this runs it on its own.
@@ -12,7 +16,7 @@ import { basename, join, resolve } from 'node:path'
 export function readSpecPath(root, only) {
   if (!only || !only.toLowerCase().endsWith('.test.json') || !/[\\/]/.test(only)) return null
   const path = [resolve(root, only), resolve(only)].find((p) => existsSync(p))
-  return path ? { name: basename(path), text: readFileSync(path, 'utf8') } : null
+  return path ? { name: basename(path), text: noBom(readFileSync(path, 'utf8')) } : null
 }
 
 /** every tests/*.test.json in the folder, sorted: `name` is the file name */
@@ -24,14 +28,14 @@ export function readTestSpecs(root) {
   } catch {
     return []
   }
-  return names.sort().map((name) => ({ name, text: readFileSync(join(dir, name), 'utf8') }))
+  return names.sort().map((name) => ({ name, text: noBom(readFileSync(join(dir, name), 'utf8')) }))
 }
 
 /** the test files project.json lists, as folder-relative paths (`tests/sort.test.json`); [] when it lists none or
  *  cannot be read (the codec then says why) */
 export function listedTestPaths(root) {
   try {
-    const m = JSON.parse(readFileSync(join(root, 'project.json'), 'utf8'))
+    const m = JSON.parse(noBom(readFileSync(join(root, 'project.json'), 'utf8')))
     return Array.isArray(m.tests) ? m.tests.filter((t) => typeof t === 'string').map((t) => t.replace(/\\/g, '/').replace(/^\.\//, '')) : []
   } catch {
     return []
