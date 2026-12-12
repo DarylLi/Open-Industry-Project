@@ -116,7 +116,8 @@ export class PlcThread {
       this.#commands = []
     }
     const now = performance.now()
-    const stats = now - this.#statsAt >= STATS_EVERY_MS
+    // a copy of the memory takes the stats with it, so the scan count sent beside the copy is the count it was taken at
+    const stats = watch || now - this.#statsAt >= STATS_EVERY_MS
     if (stats) this.#statsAt = now
     ctl[Ctl.TextIn] = text
     ctl[Ctl.WantStats] = stats ? 1 : 0

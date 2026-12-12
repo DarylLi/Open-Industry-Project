@@ -367,7 +367,7 @@ I := I + 1;
 describe('a program compiled outside the app, on the controller\'s worker', () => {
   const module = (hash = 'a'): PlcRun => ({ controller: null, source: '', module: { hash, wasm: fixtureModule(), manifest: readControllerManifest(fixtureManifest(sha256HexOfBytes(fixtureModule()))) }, wired: { inputs: ['Eye'], outputs: ['Run'] } })
 
-  it('reads the parts, drives them, and its watch copy is of the last scan', () => {
+  it('reads the parts, drives them, and its watch copy is of the last scan, with its count', () => {
     const { thread } = threaded([module()])
     const world = new StubWorld()
     world.stepCount = 1
@@ -376,6 +376,8 @@ describe('a program compiled outside the app, on the controller\'s worker', () =
       thread.beforeStep(world, 0.01)
       expect(world.handed.at(-1)).toMatchObject({ Run: i % 2 === 0 })
       expect(memoryTable(thread.watchPlan().layout, thread.watchBytes())['L1.Count']).toBe(i + 1)
+      // the scan count beside a copy is the count the copy was taken at, however soon after the last
+      expect(thread.snapshot().scansRun).toBe(i + 1)
       world.stepCount++
     }
     expect(thread.restart([module()])).toBe(true)
