@@ -3,6 +3,7 @@
 //   node scripts/shot-project.mjs <project-folder> [--out <dir>] [--at <t>,<t>,...] [--when <tag=value>[+<s>],...]
 //                                 [--until <t>] [--tags <tag>,<tag>,...] [--test <file-name-or-path>]
 //                                 [--parts <id>,<id>,...] [--focus <x>,<y>,<z>,<r>] [--views iso,top,front,side]
+//                                 [--clip <from>-<to>] [--fps <n>] [--beside <earlier.mp4>]
 //
 // Writes iso.png and top.png of the project's scene at REST into --out (default <project-folder>/shots/), framed on
 // its parts (a building is left out of the frame, or a line would be a speck in its hall). --parts frames only those
@@ -21,6 +22,13 @@
 // named by its sim time, and the line printed for it says which condition that was.
 // --tags prints those tags' values at every pictured time, which says what the picture is a picture of.
 //
+// --clip <from>-<to> (or --clip <to>, from 0) makes an MP4 of the run between those sim times, for a pull request's
+// evidence. The run is stepped one video frame at a time (--fps, default 25), each frame is a clean shot of the first
+// of --views, and ffmpeg joins them (scripts/lib/ffmpeg.mjs). So a clip shows the run at its own speed on any machine,
+// and the same command makes the same clip. Nothing is recorded but those pictures of the editor page, which runs in
+// a browser with no window. --beside <earlier.mp4> also writes this clip to the right of an earlier one (taken before
+// a change, with the same command), as one before-and-after video.
+//
 // How, all existing machinery:
 //   - READ: the folder through scripts/lib/projectFolderFiles.mjs and core's folderFilesToProject, as test-project does.
 //   - RENDER: the real editor via e2e/_server.mjs startServer(), the scene loaded as a scene file
@@ -37,17 +45,19 @@
 
 /* global window */
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, statSync } from 'node:fs'
-import { dirname, join, resolve } from 'node:path'
+import { existsSync, mkdirSync, mkdtempSync, rmSync, statSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createServer } from './lib/cliVite.mjs'
 import { declareBuiltIns } from './lib/builtIns.mjs'
 import { readProjectFolder } from './lib/projectFolderFiles.mjs'
 import { pickFolderTests } from './lib/projectTests.mjs'
 import { splitEqualsArgs } from './lib/cliArgs.mjs'
+import { FFMPEG_MISSING, besideMp4, ffmpegBinary, framesToMp4 } from './lib/ffmpeg.mjs'
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..')
-const USAGE = 'usage: npm run shot-project -- <project-folder> [--out <dir>] [--at <t>,<t>,...] [--when <tag=value>[&<tag=value>...][+<s>],...] [--until <t>] [--tags <tag>,...] [--test <file-name-or-path>] [--parts <id>,<id>,...] [--focus <x>,<y>,<z>,<r>] [--views iso,top,front,side] [--headed]'
+const USAGE = 'usage: npm run shot-project -- <project-folder> [--out <dir>] [--at <t>,<t>,...] [--when <tag=value>[&<tag=value>...][+<s>],...] [--until <t>] [--tags <tag>,...] [--test <file-name-or-path>] [--parts <id>,<id>,...] [--focus <x>,<y>,<z>,<r>] [--views iso,top,front,side] [--clip <from>-<to>] [--fps <n>] [--beside <earlier.mp4>] [--headed]'
 const usage = (msg) => {
   if (msg) console.error(msg)
   console.error(USAGE)
@@ -63,7 +73,7 @@ const ALL_VIEWS = {
 
 // ---- args -------------------------------------------------------------------------------------------------
 const argv = splitEqualsArgs()
-const opt = { out: null, at: null, when: null, until: null, test: null, parts: null, focus: null, views: null, tags: null }
+const opt = { out: null, at: null, when: null, until: null, test: null, parts: null, focus: null, views: null, tags: null, clip: null, fps: null, beside: null }
 let folder = null
 const headed = argv.includes('--headed')
 for (let i = 0; i < argv.length; i++) {
@@ -108,7 +118,23 @@ const conditions =
       })
 const untilArg = opt.until === null ? null : Number(opt.until)
 if (untilArg !== null && !(untilArg > 0)) usage(`--until: expected a sim time in seconds, got "${opt.until}"`)
-if (opt.test !== null && times.length === 0 && conditions.length === 0) usage('--test needs --at or --when: the moments to picture the run at')
+// --clip: the sim times a clip runs between, and its frames a second
+let clip = null
+if (opt.clip !== null) {
+  const m = /^(?:(\d+(?:\.\d+)?)-)?(\d+(?:\.\d+)?)$/.exec(opt.clip.trim())
+  const from = m ? Number(m[1] ?? 0) : NaN
+  const to = m ? Number(m[2]) : NaN
+  if (!(to > from)) usage(`--clip: expected <from>-<to> in sim seconds with <to> later, or <to> alone (from 0), got "${opt.clip}"`)
+  const fps = opt.fps === null ? 25 : Number(opt.fps)
+  if (!Number.isInteger(fps) || fps < 1 || fps > 60) usage(`--fps: expected a whole number of frames a second from 1 to 60, got "${opt.fps}"`)
+  clip = { from, to, fps, frames: Math.round((to - from) * fps) + 1 }
+  if (!ffmpegBinary()) usage(`--clip: ${FFMPEG_MISSING}`)
+} else if (opt.fps !== null) usage('--fps needs --clip')
+if (opt.beside !== null) {
+  if (!clip) usage('--beside needs --clip: the clip to place beside the earlier one')
+  if (!existsSync(opt.beside)) usage(`--beside: no such file: ${opt.beside}`)
+}
+if (opt.test !== null && times.length === 0 && conditions.length === 0 && !clip) usage('--test needs --at, --when or --clip: the moments to picture the run at')
 const partIds = opt.parts === null ? null : list(opt.parts)
 const tagNames = opt.tags === null ? null : list(opt.tags)
 const focus = opt.focus === null ? null : opt.focus.split(',').map(Number)
@@ -152,7 +178,7 @@ let sceneText, sceneParts, projectName, inputs = [], testDuration = null
     }
     const project = loaded.project
     projectName = project.name
-    if (project.module && (times.length > 0 || conditions.length > 0)) usage('--at / --when: this project runs a compiled program module, which this command does not load')
+    if (project.module && (times.length > 0 || conditions.length > 0 || clip)) usage('--at / --when / --clip: this project runs a compiled program module, which this command does not load')
     if (opt.test !== null) {
       const { specs, ambiguous } = pickFolderTests(loaded, folder, opt.test, validateTestSpec)
       if (specs.length !== 1) usage(`--test "${opt.test}": ${specs.length === 0 ? 'no such test' : `matches ${specs.length} tests`}${ambiguous?.length ? ` (${ambiguous.join(', ')})` : ''}`)
@@ -196,6 +222,7 @@ const { url, vite } = await startServer({ quiet: true }).catch((e) => {
   process.exit(1)
 })
 let browser
+if (clip) clip.dir = mkdtempSync(join(tmpdir(), 'oip-clip-'))
 try {
   mkdirSync(outDir, { recursive: true })
   browser = await chromium.launch({ headless: !headed })
@@ -298,30 +325,36 @@ try {
       return Number.isFinite(min[0]) ? { min, max } : null
     }, framed)
 
+  // the view the camera last stood at, so the frames of a clip aim it only after a still moved it
+  let aimedAt = null
+  const aim = async (box, name) => {
+    const v = ALL_VIEWS[name]
+    aimedAt = name
+    await page.evaluate(
+      ([box, az, el]) => {
+        const view = window.__oip.view
+        const cam = view.camera
+        const c = box.min.map((m, k) => (m + box.max[k]) / 2)
+        const r = Math.max(0.05, Math.hypot(...box.max.map((m, k) => (m - box.min[k]) / 2)))
+        const vfov = (cam.fov * Math.PI) / 180
+        const hfov = 2 * Math.atan(Math.tan(vfov / 2) * cam.aspect)
+        const d = (r / Math.sin(Math.min(vfov, hfov) / 2)) * 1.08
+        const A = (az * Math.PI) / 180
+        const E = (el * Math.PI) / 180
+        const p = [c[0] + d * Math.cos(E) * Math.sin(A), c[1] + d * Math.sin(E), c[2] + d * Math.cos(E) * Math.cos(A)]
+        if (cam.near > r * 0.05) {
+          cam.near = Math.max(0.001, r * 0.05)
+          cam.updateProjectionMatrix()
+        }
+        if (view.controls && view.controls.minDistance > d * 0.5) view.controls.minDistance = d * 0.5
+        view.setCameraPose({ px: p[0], py: p[1], pz: p[2], tx: c[0], ty: c[1], tz: c[2] }, { instant: true })
+      },
+      [box, v.az, v.el],
+    )
+  }
   const shoot = async (box, suffix) => {
     for (const name of viewNames) {
-      const v = ALL_VIEWS[name]
-      await page.evaluate(
-        ([box, az, el]) => {
-          const view = window.__oip.view
-          const cam = view.camera
-          const c = box.min.map((m, k) => (m + box.max[k]) / 2)
-          const r = Math.max(0.05, Math.hypot(...box.max.map((m, k) => (m - box.min[k]) / 2)))
-          const vfov = (cam.fov * Math.PI) / 180
-          const hfov = 2 * Math.atan(Math.tan(vfov / 2) * cam.aspect)
-          const d = (r / Math.sin(Math.min(vfov, hfov) / 2)) * 1.08
-          const A = (az * Math.PI) / 180
-          const E = (el * Math.PI) / 180
-          const p = [c[0] + d * Math.cos(E) * Math.sin(A), c[1] + d * Math.sin(E), c[2] + d * Math.cos(E) * Math.cos(A)]
-          if (cam.near > r * 0.05) {
-            cam.near = Math.max(0.001, r * 0.05)
-            cam.updateProjectionMatrix()
-          }
-          if (view.controls && view.controls.minDistance > d * 0.5) view.controls.minDistance = d * 0.5
-          view.setCameraPose({ px: p[0], py: p[1], pz: p[2], tx: c[0], ty: c[1], tz: c[2] }, { instant: true })
-        },
-        [box, v.az, v.el],
-      )
+      await aim(box, name)
       await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
       await page.waitForTimeout(150)
       const file = join(outDir, `${name}${suffix}.png`)
@@ -342,7 +375,7 @@ try {
     await shoot(box, '')
   }
 
-  if (box && (times.length > 0 || conditions.length > 0)) {
+  if (box && (times.length > 0 || conditions.length > 0 || clip)) {
     // Play and hold in one turn, so the run is held before its first step
     const started = await page.evaluate(() => {
       const { controller, store } = window.__oip
@@ -403,9 +436,17 @@ try {
       const values = tagNames ? (await readTags(tagNames)).map(([k, v]) => `${k}=${v === undefined ? '(no such tag)' : v}`).join(', ') : ''
       if (why || values) moments.push(`t=${t}s${why ? `: ${why}` : ''}${values ? `${why ? ', ' : ': '}${values}` : ''}`)
     }
-    const limit = untilArg ?? Math.max(testDuration ?? (conditions.length > 0 ? 60 : 0), ...times)
+    const limit = untilArg ?? Math.max(testDuration ?? (conditions.length > 0 ? 60 : 0), ...times, clip?.to ?? 0)
+    if (clip && clip.to > limit + 1e-9) throw new Error(`--clip ends at t=${clip.to}s, past --until ${limit}s`)
     // what is still to come: the times to picture (a condition with +<s> adds one when it holds), and the conditions
     const targets = times.map((t) => ({ t, why: '' }))
+    // a clip is a target a frame, so its frames fall between the stills and the inputs in time order
+    for (let i = 0; clip && i < clip.frames; i++) targets.push({ t: clip.from + i / clip.fps, frame: i })
+    const frame = async (i) => {
+      if (aimedAt !== viewNames[0]) await aim(box, viewNames[0])
+      await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
+      await cleanShot(page, join(clip.dir, `frame-${String(i).padStart(5, '0')}.png`), { deselect: false })
+    }
     let pending = [...conditions]
     let next = 0
     let now = held
@@ -448,11 +489,12 @@ try {
       }
       while (targets.length > 0 && targets[0].t <= now + 1e-9) {
         const target = targets.shift()
-        await picture(target.why ? now : target.t, target.why)
+        if (target.frame !== undefined) await frame(target.frame)
+        else await picture(target.why ? now : target.t, target.why)
       }
       if (now >= limit - 1e-9 && (pending.length > 0 || targets.length > 0)) {
         for (const k of pending) errors.push(`--when ${k.text}: never held by t=${limit}s${opt.test === null ? ' (a line that waits for Start needs --test, for its inputs)' : ''}. --until <t> runs longer; npm run test-project -- <folder> --trace ${k.all.map((w) => w.tag).join(',')} lists every change of ${k.all.length > 1 ? 'them' : 'it'}`)
-        for (const target of targets) errors.push(`t=${Number(target.t.toFixed(3))}s is past --until ${limit}s`)
+        for (const target of targets) if (target.frame === undefined) errors.push(`t=${Number(target.t.toFixed(3))}s is past --until ${limit}s`)
         failed = true
         break
       }
@@ -461,6 +503,12 @@ try {
       window.__oip.controller.releasePlcForces()
       window.__oip.controller.stop()
     })
+    if (clip && !failed) {
+      const name = `${viewNames[0]}-t${clip.from}-${clip.to}`
+      const file = framesToMp4(clip.dir, clip.fps, join(outDir, `${name}.mp4`))
+      written.push(file)
+      if (opt.beside !== null) written.push(besideMp4(resolve(opt.beside), file, join(outDir, `${basename(opt.beside, '.mp4')}-beside-${name}.mp4`)))
+    }
   }
 } catch (e) {
   failed = true
@@ -469,6 +517,7 @@ try {
 } finally {
   await browser?.close().catch(() => {})
   vite.kill()
+  if (clip) rmSync(clip.dir, { recursive: true, force: true })
 }
 
 // A reload after the scene loaded means the pictures and the values read may come from two pages. The run is
@@ -484,8 +533,9 @@ if (reloaded) {
 }
 
 for (const f of written) console.log(f)
+if (written.some((f) => f.endsWith('.mp4'))) console.log('  (the clip is clean shots of the editor page, in a browser with no window, joined by ffmpeg: nothing else on this machine is recorded)')
 for (const m of moments) console.log(`  ${m}`)
 for (const n of notes) console.log(`  ! ${n}`)
-console.log(`${failed || errors.length ? '✗' : '✓'} "${projectName}": ${framed.length} part(s) framed, ${written.length} shot(s)${times.length ? `, at t=${times.join(', ')}s` : ''}${conditions.length ? `, when ${conditions.map((k) => k.text).join(', ')}` : ''}${opt.test && (times.length || conditions.length) ? ` with the inputs of ${opt.test}` : ''}, ${errors.length} error(s)`)
+console.log(`${failed || errors.length ? '✗' : '✓'} "${projectName}": ${framed.length} part(s) framed, ${written.length} shot(s)${times.length ? `, at t=${times.join(', ')}s` : ''}${conditions.length ? `, when ${conditions.map((k) => k.text).join(', ')}` : ''}${clip ? `, a clip of t=${clip.from}-${clip.to}s at ${clip.fps} fps` : ''}${opt.test && (times.length || conditions.length || clip) ? ` with the inputs of ${opt.test}` : ''}, ${errors.length} error(s)`)
 for (const e of errors.slice(0, 10)) console.log(`    ✗ ${e}`)
 process.exit(failed || errors.length ? 1 : 0)

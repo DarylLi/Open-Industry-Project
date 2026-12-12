@@ -151,6 +151,8 @@ they will all use it.
 Results can be unreliable if you edit files in `src/` while tests are running, because the dev
 server reloads the page mid-test. For screenshots of the 3D scene, use `cleanShot()` from
 [e2e/\_shot.mjs](e2e/_shot.mjs), which hides the UI that a plain `page.screenshot()` captures.
+For a video of a project's run, `npm run shot-project -- <folder> --test <name> --clip 0-10` makes an MP4 from
+those shots, and `--beside <earlier.mp4>` sets it beside one made before your change ([docs/cli.md](docs/cli.md)).
 
 ## Making Parts
 

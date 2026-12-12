@@ -31,7 +31,7 @@ skill is the procedure only.
 | Read what feeds what | `get_line` | `npm run check-layout -- <folder> --graph` |
 | Check | `get_problems` | `npm run check-wiring -- <folder> --strict`, `npm run check-layout -- <folder> --strict` |
 | Test | `run_test`, `save_test` | `npm run test-project -- <folder>` (exit 1 = a check failed, 3 = could not run) |
-| See what happened | `capture_view`, `run` + `trace_tags` / `get_cargo` (live, wall-clock); at a known sim time, `run_test` with `cargo` and `trace` | `npm run check-flow -- <folder> --test <name>` (the drops, tips and stalls a test's run had), `test-project --cargo 5,10`, `test-project --trace Step` (every change of a tag, with its time; `--between 220,230` prints that stretch of a long run), `npm run shot-project -- <folder> --test <name> --at 5,10` (pictures at those sim times) or `--when Step=9` (at the first step a tag condition holds) |
+| See what happened | `capture_view`, `run` + `trace_tags` / `get_cargo` (live, wall-clock); at a known sim time, `run_test` with `cargo` and `trace` | `npm run check-flow -- <folder> --test <name>` (the drops, tips and stalls a test's run had), `test-project --cargo 5,10`, `test-project --trace Step` (every change of a tag, with its time; `--between 220,230` prints that stretch of a long run), `npm run shot-project -- <folder> --test <name> --at 5,10` (pictures at those sim times) or `--when Step=9` (at the first step a tag condition holds), `--clip 0-10` (an MP4 of that stretch) |
 | Files written in the folder | `sync_folder` (loads them now, says what loaded and whether that stopped the run) | (none: the CLIs read the folder) |
 
 A line needs a part the catalog lacks: that is the `make-a-part` skill. Look at what you built (`capture_view`, or

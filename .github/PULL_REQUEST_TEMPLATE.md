@@ -25,7 +25,9 @@ Test change: <reason> -->
 
 <!-- Required for any change you can see in the app: UI, rendering, physics, parts, editor
      behaviour. Show before and after in the same scene: screenshots, or a short video or GIF
-     for anything that moves. Take scene shots with cleanShot() (see CONTRIBUTING.md). Name the
+     for anything that moves. Take scene shots with cleanShot() (see CONTRIBUTING.md). For a project,
+     npm run shot-project -- <folder> --test <name> --clip 0-10 makes the video, and --beside puts
+     the one made before the change next to it. Name the
      scene or attach the project so a reviewer can reproduce it.
      For a headless change (ST engine, CLI, core), paste the command and its output instead.
      Write "N/A: <reason>" only for docs, CI, or a refactor with no change in behaviour. -->

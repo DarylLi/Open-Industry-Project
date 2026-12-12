@@ -37,8 +37,10 @@ for the code. This is the order to work in, and what an agent must not do.
 - For rendering, physics or editor changes: `npm run build && npm run gates`. If the machine cannot run them, say
   so in the description.
 - For a change someone can see, drive the app yourself and capture before and after in the same scene
-  (the `verify` skill; scene shots with `cleanShot()`). Look at the picture before you attach it. Check pictures
-  and logs for home folders, user names and private projects.
+  (the `verify` skill; scene shots with `cleanShot()`). For something that moves in a project, make a clip:
+  `npm run shot-project -- <folder> --test <name> --clip 0-10 --out <dir>` before the change, the same command
+  with `--beside <dir>/iso-t0-10.mp4` after it, and attach the side-by-side MP4. Look at the picture or the clip
+  before you attach it. Check pictures, clips and logs for home folders, user names and private projects.
 - A failing speed test on a busy machine is not a regression until it fails alone:
   `npx vitest run src/plc/scanSpeed.test.ts`.
 

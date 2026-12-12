@@ -96,7 +96,7 @@ minus (`--at=-3.6,0.8,0`), and stops with its usage line on a flag it does not k
   one part at rest / posed, through the real renderer. `--sub-pose` poses a link as `ctx.setSubPose` does
   (`'carriage={"position":[0,0.2,0]}'`, `'slat[3]={"rotation":[0,0,1]}'` for one copy of a posable array);
   `--focus` is a close-up of a part-local sphere.
-- **`npm run shot-project -- <project-folder> [--at t,...] [--when tag=value[&tag=value...][+s],...] [--until t] [--tags tag,...] [--test <file-or-name>] [--parts id,...] [--focus x,y,z,r] [--views iso,top,front,side]`** -
+- **`npm run shot-project -- <project-folder> [--at t,...] [--when tag=value[&tag=value...][+s],...] [--until t] [--tags tag,...] [--test <file-or-name>] [--parts id,...] [--focus x,y,z,r] [--views iso,top,front,side] [--clip from-to] [--fps n] [--beside earlier.mp4]`** -
   PNG views of a project's scene through the real renderer, framed on its parts (a building is left out of the
   frame). `--at` adds a set at each sim time: the project is played, held and stepped to that time, so the cargo and
   the machines are where a test at that time finds them. `--test` applies that test's `inputs` on the way, for a
@@ -107,7 +107,13 @@ minus (`--at=-3.6,0.8,0`), and stops with its usage line on a flag it does not k
   Conditions joined by `&` must all hold on the same step: `--when "M_Belt=true&M_Arm=true"` pictures the first
   moment both machines run. Every condition is watched from the start of the run to `--until` (default: the test's duration, else 60 s), and
   one that never holds is an error. `--tags` prints those tags' values at every pictured time.
-  `--parts` frames only those parts and `--focus` a sphere round a world point. Writes
+  `--parts` frames only those parts and `--focus` a sphere round a world point.
+  `--clip 2-10` makes an MP4 of the run from sim time 2 s to 10 s (`--clip 10` starts at 0), for a pull request's
+  evidence: the run is stepped one frame at a time (`--fps`, default 25), each frame is a clean shot of the first of
+  `--views`, and ffmpeg joins them, so the clip runs at the sim's own speed on any machine and the same command makes
+  the same clip. Only those shots of the editor page are captured, in a browser with no window. `--beside
+  before.mp4` also writes the new clip to the right of one made before a change, as one before-and-after video.
+  ffmpeg comes from `npm install` (ffmpeg-static), else `OIP_FFMPEG` or the PATH. Writes
   into `<project-folder>/shots/` unless `--out` names a folder. Exit 1 = render or run problem, 3 = the project
   does not load. A dev server reloads the page when a file under `src/` is saved. A reload during the run starts
   the whole run again, up to twice, and says so; a third one stops with that reason.

@@ -13,9 +13,11 @@ import { spawn, spawnSync } from 'node:child_process'
 import { mkdtempSync, rmSync, mkdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import ffmpegPath from 'ffmpeg-static'
+import { FFMPEG_MISSING, ffmpegBinary } from './lib/ffmpeg.mjs'
 import { chromium } from 'playwright'
 import { withGpuArgs } from '../e2e/_gpuArgs.mjs'
+const ffmpegPath = ffmpegBinary()
+if (!ffmpegPath) throw new Error(FFMPEG_MISSING)
 
 const PORT = 5219
 const URL = `http://localhost:${PORT}/app/`

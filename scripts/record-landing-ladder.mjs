@@ -12,10 +12,12 @@ import { spawnSync } from 'node:child_process'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import ffmpegPath from 'ffmpeg-static'
+import { FFMPEG_MISSING, ffmpegBinary } from './lib/ffmpeg.mjs'
 import { chromium } from 'playwright'
 import { startServer } from '../e2e/_server.mjs'
 import { withGpuArgs } from '../e2e/_gpuArgs.mjs'
+const ffmpegPath = ffmpegBinary()
+if (!ffmpegPath) throw new Error(FFMPEG_MISSING)
 
 const FIRST_RUNG = 15 // the numbers the ladder prints, inclusive
 const LAST_RUNG = 19

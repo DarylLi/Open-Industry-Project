@@ -4,7 +4,9 @@
 /* global console, process */
 import { spawnSync } from 'node:child_process'
 import { join } from 'node:path'
-import ffmpegPath from 'ffmpeg-static'
+import { FFMPEG_MISSING, ffmpegBinary } from './lib/ffmpeg.mjs'
+const ffmpegPath = ffmpegBinary()
+if (!ffmpegPath) throw new Error(FFMPEG_MISSING)
 
 const root = join(import.meta.dirname, '..')
 const poster = join(root, 'public', 'sim-loop-poster.jpg')
