@@ -54,7 +54,7 @@ export class SimClient {
 
   /** the in-worker PLC's latest state (watch / %I / %Q / scan telemetry), refreshed with every
    *  frame while a program is attached; null when none is (or before the first frame lands) */
-  plcState: PlcFrameState | null = null
+  plcState: (PlcFrameState & { watchScans: number }) | null = null
   // the last whole copy of the program's inputs and outputs, which a frame carries only the changes to
   private readonly plcInputs = new RecordDecoder<TagValue>()
   private readonly plcOutputs = new RecordDecoder<TagValue>()
@@ -170,7 +170,9 @@ export class SimClient {
           const layout = this.watchKeySet?.layout
           const watch = plc.watch ?? (watchBytes && layout ? memoryTable(layout, watchBytes) : undefined)
           if (watch && watchKeys !== undefined && this.watchKeySet) markKeySet(watch, this.watchKeySet.set)
-          this.plcState = { ...plc, inputs, outputs, watch: watch ?? this.plcState?.watch ?? {} }
+          // `watchScans`: the scans run when the table was taken, which a frame without a table leaves as it was (the
+          // worker copies the table between two scans and counts them in the same frame: sim/worker.ts plcFrameWhole)
+          this.plcState = { ...plc, inputs, outputs, watch: watch ?? this.plcState?.watch ?? {}, watchScans: watch ? plc.scansRun : (this.plcState?.watchScans ?? plc.scansRun) }
         } else this.plcState = null
         if (!this._running) return
         // a paused frame advanced no sim time: sampling it would measure real time passing with the sim still

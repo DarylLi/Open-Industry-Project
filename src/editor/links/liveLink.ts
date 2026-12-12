@@ -7,6 +7,7 @@ import { base64ToBytes } from '../../core/parts/partAssets'
 import { sha256Hex } from '../../core/sha256'
 import { keySetOf, watchNameOf } from '../../core/watchKeys'
 import { forEachWatchValue, watchKeyCount, type WatchValue } from '../../core/watchTable'
+import type { StepAsk } from '../controller/stepRun'
 import type { CameraFormat, LiveCameras } from './liveCameras'
 
 export { liveCameras } from './liveCameras'
@@ -36,6 +37,10 @@ export interface LiveSource {
   program: { text: string; module: { id: string; source: string | null } | null; typeOf(name: string): string | undefined } | null
   /** its values, or null until the first ones of this program have arrived */
   watch: Table | null
+  /** how many scans the program had run when `watch` was read */
+  scan: number
+  /** the variables held at a value, by watch key: a new object whenever one is forced or released */
+  forced: Readonly<Record<string, unknown>>
   state: LiveState
 }
 
@@ -51,7 +56,9 @@ export interface LiveLinkApi {
   detach(): void
   program(p: LiveProgram | null): void
   state(s: LiveState): void
-  values(m: { time: number; values: [string, WatchValue][]; missing: string[] }): void
+  values(m: { time: number; scan: number; values: [string, WatchValue][]; missing: string[] }): void
+  /** absent from a shell from before forces were told */
+  forced?(names: string[]): void
   onWant(cb: (want: LiveWant | null) => void): () => void
   onAsk(cb: (ask: { n: number; what: string; data?: unknown }) => void): () => void
   answer(m: { n: number; answer: unknown }): void
@@ -77,6 +84,8 @@ export interface LiveChanges {
   holds(name: string): boolean
   /** `speed`: for the action `speed`, how many times real time */
   control(action: string, speed?: number): string | null
+  /** advance the run and leave it paused (controller/stepRun.ts): where it stopped, or why not */
+  step(ask: StepAsk): Promise<{ time: number; steps: number; interrupted?: true } | string>
   /** put a compiled program in the project, as PLC > Load Compiled Program does */
   load(name: string, wasm: Uint8Array<ArrayBuffer>, manifest: unknown): Promise<string | null>
 }
@@ -159,6 +168,10 @@ export class LiveLinkSession {
   #sent = new Map<string, WatchValue>()
   /** every wanted value is sent on the next look, changed or not */
   #whole = false
+  /** the force table, and the names the shell was last told of: null after a program, whose forces the shell is
+   *  told of whatever they are */
+  #forced: Readonly<Record<string, unknown>> | null = null
+  #forcedSaid: string | null = ''
   readonly #offs: (() => void)[]
 
   constructor(
@@ -213,7 +226,10 @@ export class LiveLinkSession {
   private change(what: string, data: unknown): unknown {
     const c = this.changes
     if (!c) return null
-    const d = data as { program?: string; values?: Record<string, number | boolean>; names?: string[]; all?: boolean; action?: string; speed?: number; name?: string; wasm?: string; manifest?: unknown }
+    const d = data as { program?: string; values?: Record<string, number | boolean>; names?: string[]; all?: boolean; action?: string; speed?: number; steps?: number; seconds?: number; until?: number; name?: string; wasm?: string; manifest?: unknown }
+    if (what === 'control' && d.action === 'step') {
+      return c.step({ steps: d.steps, seconds: d.seconds, until: d.until }).then((done) => (typeof done === 'string' ? { error: done } : { done: true, ...done }))
+    }
     if (what === 'control') {
       const error = c.control(d.action ?? '', d.speed)
       return error === null ? { done: true } : { error }
@@ -245,7 +261,7 @@ export class LiveLinkSession {
 
   /** Look at what is running, and tell the shell what of it changed. */
   update(): void {
-    const { program, watch, state } = this.source()
+    const { program, watch, scan, forced, state } = this.source()
     // A program is told of when its first values are here. Until then there is none, so the one before it is not
     // shown on.
     const shown = watch ? program : program === this.#program ? this.#program : null
@@ -256,7 +272,19 @@ export class LiveLinkSession {
       this.#watch = null
       this.#sent.clear()
       this.#whole = true
+      this.#forced = null
+      this.#forcedSaid = null
       this.api.program(shown && watch ? liveProgramOf(shown, watch) : null)
+    }
+    // the forced names of the program a client is told of, every one, whoever forced it
+    if (forced !== this.#forced) {
+      this.#forced = forced
+      const names = shown && watch ? Object.keys(forced).sort() : []
+      const said = names.join('\n')
+      if (said !== this.#forcedSaid) {
+        this.#forcedSaid = said
+        this.api.forced?.(names)
+      }
     }
     // by whole seconds too, so a hello's time is never further behind; the shell makes no event of that
     const said = JSON.stringify([state.running, state.paused, state.speed, state.fault, Math.floor(state.time)])
@@ -285,7 +313,7 @@ export class LiveLinkSession {
       if (v !== undefined) take(name, v)
       else if (whole) missing.push(name)
     }
-    if (values.length > 0 || missing.length > 0) this.api.values({ time: state.time, values, missing })
+    if (values.length > 0 || missing.length > 0) this.api.values({ time: state.time, scan, values, missing })
   }
 
   stop(): void {

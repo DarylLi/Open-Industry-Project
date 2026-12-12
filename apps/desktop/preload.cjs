@@ -340,6 +340,7 @@ contextBridge.exposeInMainWorld('oipLiveLink', {
   program: (p) => ipcRenderer.send('livelink:program', p),
   state: (s) => ipcRenderer.send('livelink:state', s),
   values: (m) => ipcRenderer.send('livelink:values', m),
+  forced: (names) => ipcRenderer.send('livelink:forced', names),
   /** @param {(want: {all: boolean, names: string[]} | null) => void} cb @returns {() => void} unsubscribe */
   onWant: (cb) => {
     const listener = (_event, want) => cb(want)

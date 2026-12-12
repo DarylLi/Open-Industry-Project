@@ -3,8 +3,9 @@
 import type { EditorController } from '../controller'
 import type { LiveChanges } from '../links/liveLink'
 import { SIM_SPEEDS, type SimSpeed } from '../simSpeeds'
+import { stepRun } from './stepRun'
 
-type Deps = Pick<EditorController, 'store' | 'run' | 'stop' | 'togglePause' | 'setTimeScale' | 'programReloadBlocker' | 'programOutOfDate' | 'reloadProgram' | 'writePlcValue' | 'forcePlcValue' | 'forceHolds' | 'releasePlcForces'>
+type Deps = Pick<EditorController, 'store' | 'sim' | 'lastFrame' | 'run' | 'stop' | 'togglePause' | 'setPaused' | 'stepBy' | 'setTimeScale' | 'programReloadBlocker' | 'programOutOfDate' | 'reloadProgram' | 'writePlcValue' | 'forcePlcValue' | 'forceHolds' | 'releasePlcForces'>
 
 export function liveChanges(ec: Deps): LiveChanges {
   return {
@@ -13,6 +14,11 @@ export function liveChanges(ec: Deps): LiveChanges {
     holds: (name) => ec.forceHolds(name),
     release: (name) => ec.releasePlcForces(name),
     // (a chunk of its own, as for the File menu's command: commands.ts)
+    // as the toolbar's Step: a running sim pauses first, and the answer waits for the step
+    step: (ask) =>
+      stepRun(ec, () => ec.store.getState(), ask).then((done) =>
+        done === null ? 'the simulation stopped before the step ended' : typeof done === 'string' ? done : { time: done.simTime, steps: done.steps, ...(done.interrupted ? { interrupted: true as const } : {}) },
+      ),
     load: (name, wasm, manifest) => import('../program/moduleFile').then((m) => m.loadModuleBytes(ec.store, name, wasm, manifest)),
     control(action, speed) {
       // as the toolbar's speed button, which works stopped too

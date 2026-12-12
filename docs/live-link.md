@@ -68,7 +68,8 @@ What is running now.
   "version": "1.4.0",
   "allowed": { "write": false, "force": false, "control": false, "load": false },
   "program": { "kind": "text", "id": "<sha256>", "source": "<sha256>", "variables": 412 },
-  "state": { "running": true, "paused": false, "speed": 1, "time": 12.3, "fault": null }
+  "state": { "running": true, "paused": false, "speed": 1, "time": 12.3, "fault": null },
+  "forced": ["Line.Start"]
 }
 ```
 
@@ -82,6 +83,10 @@ and the variables are the default controller's and theirs.
 | `id` | changes whenever the program does |
 | `source` | SHA-256 of what the program was made from: the program's whole text as UTF-8 (from a project folder, its `plc/` files joined as [projects.md](projects.md) says), or the module manifest's `source.sha256`. Null when it is not known |
 | `variables` | how many it has |
+
+`forced` lists the names the program holds forced now, whoever forced them: a client, the Watch panel or the
+toolbar. Names are spelled as the app keys them, which may differ in case from a client's. It is empty while there
+is no program, and a program that replaces another starts with none.
 
 **A client shows live values over source only when `source` is the hash of that source.** Over any other source, or when
 `source` is null, it says that they do not match and draws none: values of another program on a diagram look true.
@@ -107,12 +112,15 @@ a name and one line of JSON:
 |---|---|
 | `hello` | as `GET /v1/hello`. First, and again whenever the program changes. What was known of the last program is forgotten |
 | `state` | the `state` object, whenever it changes other than by its time |
-| `values` | `{ "time": 12.3, "values": { "Line.Eye": true } }`: the ones that changed, and every one of them the first time |
+| `values` | `{ "time": 12.3, "scan": 1230, "values": { "Line.Eye": true } }`: the ones that changed, and every one of them the first time |
+| `forced` | `{ "names": [...] }`: the names forced now, whenever that changes. It replaces what the last `forced` or `hello` said |
 | `missing` | `{ "names": [...] }`: asked for, and not in this program |
 | `error` | `{ "error": "..." }`. The stream ends |
 
 Values are sent up to 10 times a second of real time. A change that comes and goes between two sends is not seen, so
-this is for showing and not for timing. `time` is simulated seconds.
+this is for showing and not for timing. `time` is simulated seconds. `scan` counts the default controller's scans in
+this run: all the values a client holds after an event were read between the same two scans, the one it names and the
+next. Two events with the same `scan` are the same scan.
 
 A value is `true` or `false`, a number, or text. A REAL that is not a number or not finite is the text `NaN`, `Infinity`
 or `-Infinity`. A 64-bit integer past what a number holds exactly is its decimal digits.
@@ -192,7 +200,7 @@ come while the question is open wait for the same answer.
 | `POST /v1/write` | `write` | `{ "program": "<id>", "values": { "Line.Start": true } }` |
 | `POST /v1/force` | `force` | the same. Each value is held until it is released |
 | `POST /v1/release` | `force` | `{ "program": "<id>", "names": ["Line.Start"] }`, or `"all": true` for every force, whoever set it |
-| `POST /v1/control` | `control` | `{ "action": "run" }`: or `pause`, `resume`, `stop`, `reload`; or `{ "action": "speed", "speed": 4 }` |
+| `POST /v1/control` | `control` | `{ "action": "run" }`: or `pause`, `resume`, `stop`, `reload`; or `{ "action": "speed", "speed": 4 }`; or `{ "action": "step" }` |
 | `POST /v1/program` | `load` | `{ "wasm": "<base64>", "manifest": { ... }, "name": "line" }` |
 
 `program` is the `id` the client was told. With another program running, or none, nothing is done and the answer is 409.
@@ -201,6 +209,12 @@ is the answer, where `refused` gives the reason for each name that was not set; 
 program does not hold through a scan, whose value may be another within one ([controller-module.md](controller-module.md),
 Forces). An action that cannot be
 done is answered 409. `run` needs no program: it starts the one the project holds. `speed` sets how many times real time the simulation runs, as the speed button in the toolbar does, running or stopped: one of 0.5, 1, 2, 4 and 8. A program that runs on a connected PLC goes in real time, so the app sets 1 again when such a run starts.
+
+`step` pauses a running simulation and runs it on by one physics step, or by `"steps": 3`, `"seconds": 0.5` or
+`"until": 20` (a sim time), as the toolbar's Step does. Give at most one of them. A step covers at most 120 s of sim
+time, and `until` only goes forward. The answer comes when the simulation has stopped again:
+`{ "done": true, "time": 20, "steps": 1200 }`, with `"interrupted": true` when the simulation was resumed before the
+steps ran out. Stopped, the answer is 409.
 
 `/v1/program` puts a [controller module](controller-module.md) in the project, as PLC > Load Compiled Program does:
 the module's bytes as base64, and its manifest. `name` is what the project calls it, and is `program` when it is left

@@ -25,6 +25,8 @@ const MAX_NAME = 1000
 /** past this much unsent, a stream's values wait and are merged */
 const MAX_UNSENT = 256 * 1024
 const ASK_TIMEOUT_MS = 5000
+// A step answers when the steps have run: up to 120 s of sim time, which a large scene takes minutes to step through.
+const STEP_ANSWER_MS = 10 * 60 * 1000
 /** a comment on an idle stream, so a client and anything between can tell it from a dead one */
 const KEEPALIVE_MS = 15000
 const STOPPED = { running: false, paused: false, speed: 1, time: 0, fault: null }
@@ -81,6 +83,7 @@ class Stream {
     this.sent = new Map()
     this.waiting = new Map()
     this.time = 0
+    this.scan = 0
     this.saidMissing = new Set()
     this.timer = setInterval(() => this.res.write(': \n\n'), KEEPALIVE_MS)
     this.timer.unref?.()
@@ -102,9 +105,11 @@ class Stream {
     return this.want === null || this.want.has(name)
   }
 
-  /** Take values in, and send the ones this client has not been sent, or keep them until it has caught up. */
-  take(time, values) {
+  /** Take values in, and send the ones this client has not been sent, or keep them until it has caught up. What waits
+   *  is each name's newest value, so a send is the values as they stood at the newest scan. */
+  take(time, scan, values) {
     this.time = time
+    this.scan = scan
     for (const [name, value] of values) {
       if (!this.watches(name)) continue
       // what its client holds already is taken back out of what waits
@@ -121,7 +126,7 @@ class Stream {
       this.sent.set(name, value)
       values.push([name, json(value)])
     }
-    this.event('values', { time: this.time, values: Object.fromEntries(values) })
+    this.event('values', { time: this.time, scan: this.scan, values: Object.fromEntries(values) })
     this.waiting.clear()
   }
 
@@ -165,7 +170,7 @@ class LiveLinkHost {
 
   /** A window's editor is up. `keepAwake(on)`: keep it running while it is covered or minimized. */
   attach(id, { send, keepAwake = () => {} }) {
-    this.windows.set(id, { send, keepAwake, program: null, state: { ...STOPPED } })
+    this.windows.set(id, { send, keepAwake, program: null, state: { ...STOPPED }, forced: [] })
     if (this.serving === id) this.changed()
     else this.use()
   }
@@ -216,7 +221,8 @@ class LiveLinkHost {
 
   /** What is running, and what the client who may change. */
   hello(who = '') {
-    return { oip: VERSION, ...this.info, allowed: { ...this.allowed(who) }, program: this.window?.program ?? null, state: this.window?.state ?? { ...STOPPED } }
+    const w = this.window
+    return { oip: VERSION, ...this.info, allowed: { ...this.allowed(who) }, program: w?.program ?? null, state: w?.state ?? { ...STOPPED }, forced: w?.program ? [...w.forced] : [] }
   }
 
   /** `all` was for a small program, and this one is not. */
@@ -265,7 +271,17 @@ class LiveLinkHost {
     const w = this.windows.get(id)
     if (!w) return
     w.program = program
+    // the editor tells this program's forces next
+    w.forced = []
     if (id === this.serving) this.changed()
+  }
+
+  /** The names held at a value in the window's program, every one, whoever forced it. */
+  forced(id, names) {
+    const w = this.windows.get(id)
+    if (!w) return
+    w.forced = names
+    if (id === this.serving && w.program) for (const s of this.streams) s.event('forced', { names })
   }
 
   state(id, state) {
@@ -277,13 +293,13 @@ class LiveLinkHost {
     if (told && id === this.serving) for (const s of this.streams) s.event('state', state)
   }
 
-  values(id, { time, values, missing }) {
+  values(id, { time, scan = 0, values, missing }) {
     const w = this.windows.get(id)
     if (!w) return
     w.state = { ...w.state, time }
     if (id !== this.serving) return
     for (const s of this.streams) {
-      s.take(time, values)
+      s.take(time, scan, values)
       if (missing?.length) s.missing(missing)
     }
   }
@@ -297,7 +313,7 @@ class LiveLinkHost {
   }
 
   /** Ask the window something it answers later; null when it does not. */
-  ask(what, data) {
+  ask(what, data, ms = this.askTimeoutMs) {
     const w = this.window
     if (!w) return Promise.resolve(null)
     const n = this.nextAsk++
@@ -305,7 +321,7 @@ class LiveLinkHost {
       const timer = setTimeout(() => {
         this.asks.delete(n)
         resolve(null)
-      }, this.askTimeoutMs)
+      }, ms)
       this.asks.set(n, { id: this.serving, resolve, timer })
       w.send('livelink:ask', data === undefined ? { n, what } : { n, what, data })
     })
@@ -422,14 +438,18 @@ function wanted(body) {
   return { want: new Set(body.names) }
 }
 
-const ACTIONS = new Set(['run', 'pause', 'resume', 'stop', 'reload', 'speed'])
-/** what is wrong with a control's body, or null: `speed` says how fast, which the editor holds to its own speeds */
+const ACTIONS = new Set(['run', 'pause', 'resume', 'stop', 'reload', 'speed', 'step'])
+const STEP_BY = ['steps', 'seconds', 'until']
+/** what is wrong with a control's body, or null: `speed` says how fast, which the editor holds to its own speeds; a
+ *  `step` says how far with at most one of `steps`, `seconds` and `until`, which the editor checks the values of */
 const badControl = (b) =>
   !ACTIONS.has(b.action)
     ? `the body is {"action": one of ${[...ACTIONS].join(', ')}}`
     : b.action === 'speed' && !(typeof b.speed === 'number' && Number.isFinite(b.speed))
       ? 'the body is {"action": "speed", "speed": how many times real time}'
-      : null
+      : b.action === 'step' && (STEP_BY.filter((k) => b[k] !== undefined).length > 1 || STEP_BY.some((k) => b[k] !== undefined && !(typeof b[k] === 'number' && Number.isFinite(b[k]))))
+        ? 'the body is {"action": "step"}, with one of "steps", "seconds" or "until" as a number if you like'
+        : null
 const isName = (n) => typeof n === 'string' && n !== '' && n.length > 0 && n.length <= MAX_NAME
 const isProgram = (b) => typeof b.program === 'string' && b.program !== ''
 /**
@@ -578,7 +598,7 @@ function startLiveLink(host, { port = DEFAULT_PORT, token, accepts = (t) => same
         if (!host.allowed(who)[change.needs]) return send(res, 403, { error: `${path} needs a permission it does not have: Settings > Live link has it` })
         if (!accepts(given[1])) return send(res, 401, { error: 'the token was replaced' })
         if (!change.any && host.window?.program?.id !== body.program) return send(res, 409, { error: 'another program is running, or none' })
-        return void host.ask(change.ask, body).then((a) => {
+        return void host.ask(change.ask, body, body.action === 'step' ? Math.max(STEP_ANSWER_MS, host.askTimeoutMs) : undefined).then((a) => {
           if (res.destroyed) return
           if (!a) return send(res, 503, { error: 'the editor did not answer' })
           send(res, a.error ? 409 : 200, a)
@@ -640,10 +660,12 @@ function registerLiveLink(ipcMain, host) {
     if (!m || !Array.isArray(m.values)) return
     host.values(event.sender.id, {
       time: Number(m.time) || 0,
+      scan: Number(m.scan) || 0,
       values: m.values.filter((e) => Array.isArray(e) && typeof e[0] === 'string' && plain(e[1])),
       missing: Array.isArray(m.missing) ? m.missing.filter((n) => typeof n === 'string') : [],
     })
   })
+  ipcMain.on('livelink:forced', (event, names) => Array.isArray(names) && host.forced(event.sender.id, names.filter((n) => typeof n === 'string')))
   ipcMain.on('livelink:answer', (event, m) => host.answer(event.sender.id, m?.n, m?.answer))
 }
 

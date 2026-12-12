@@ -25,11 +25,12 @@ function rig() {
     program: (p) => void told.push(['program', p]),
     state: (s) => void told.push(['state', s]),
     values: (m) => void told.push(['values', m]),
+    forced: (n) => void told.push(['forced', n]),
     answer: (m) => void told.push(['answer', m]),
     onWant: (cb) => ((want = cb), () => {}),
     onAsk: (cb) => ((ask = cb), () => {}),
   } as Partial<LiveLinkApi> as LiveLinkApi
-  const now: LiveSource = { program: null, watch: null, state: { ...STATE } }
+  const now: LiveSource = { program: null, watch: null, scan: 3, forced: {}, state: { ...STATE } }
   const session = new LiveLinkSession(api, () => now)
   const take = (kind?: string): unknown[] => {
     const out = told.filter(([k]) => kind === undefined || k === kind).map(([, v]) => v)
@@ -98,18 +99,18 @@ describe('the editor half of the live link', () => {
     r.session.update()
     r.take()
     r.want(names('A', 'B', 'Nope'))
-    expect(r.take('values')).toEqual([{ time: 1.5, values: [['A', 1], ['B', NaN]], missing: ['Nope'] }])
+    expect(r.take('values')).toEqual([{ time: 1.5, scan: 3, values: [['A', 1], ['B', NaN]], missing: ['Nope'] }])
     r.now.watch = keyed({ A: 1, B: NaN, C: 2 }, set)
     r.session.update()
     expect(r.take('values')).toEqual([])
     r.now.watch = keyed({ A: 2, B: NaN, C: 2 }, set)
     r.session.update()
-    expect(r.take('values')).toEqual([{ time: 1.5, values: [['A', 2]], missing: [] }])
+    expect(r.take('values')).toEqual([{ time: 1.5, scan: 3, values: [['A', 2]], missing: [] }])
     // another stream came: the shell keeps nothing, so all of it is sent again
     r.want(names('A', 'C'))
-    expect(r.take('values')).toEqual([{ time: 1.5, values: [['A', 2], ['C', 2]], missing: [] }])
+    expect(r.take('values')).toEqual([{ time: 1.5, scan: 3, values: [['A', 2], ['C', 2]], missing: [] }])
     r.want({ all: true, names: ['A', 'Gone'] })
-    expect(r.take('values')).toEqual([{ time: 1.5, values: [['A', 2], ['B', NaN], ['C', 2]], missing: ['Gone'] }])
+    expect(r.take('values')).toEqual([{ time: 1.5, scan: 3, values: [['A', 2], ['B', NaN], ['C', 2]], missing: ['Gone'] }])
   })
 
   it("sends a function block's input that is asked for, though it is not listed", () => {
@@ -122,7 +123,7 @@ describe('the editor half of the live link', () => {
     r.session.update()
     r.take()
     r.want(names('FILL.pt', 'Fill.start'))
-    expect(r.take('values')).toEqual([{ time: 1.5, values: [['FILL.pt', 5000]], missing: ['Fill.start'] }])
+    expect(r.take('values')).toEqual([{ time: 1.5, scan: 3, values: [['FILL.pt', 5000]], missing: ['Fill.start'] }])
     expect(r.session.variables().map((v) => v.name)).toEqual(['Fill.Q', 'Fill.ET'])
   })
 
@@ -136,7 +137,7 @@ describe('the editor half of the live link', () => {
     r.now.program = text('two')
     r.now.watch = keyed({ A: 1 }, {})
     r.session.update()
-    expect(r.take('values')).toEqual([{ time: 1.5, values: [['A', 1]], missing: ['Nope'] }])
+    expect(r.take('values')).toEqual([{ time: 1.5, scan: 3, values: [['A', 1]], missing: ['Nope'] }])
   })
 
   it('tells of state changes, and of its time by the second', () => {
@@ -151,6 +152,46 @@ describe('the editor half of the live link', () => {
     r.now.state = { ...STATE, time: 2.1, fault: 'divided by zero' }
     r.session.update()
     expect(r.take('state')).toMatchObject([{ fault: 'divided by zero' }])
+  })
+
+  it('numbers each set of values by the scan its table was read at', () => {
+    const r = rig()
+    const set = {}
+    r.now.program = text('one')
+    r.now.watch = keyed({ A: 1 }, set)
+    r.want(names('A'))
+    r.take()
+    r.now.watch = keyed({ A: 2 }, set)
+    r.now.scan = 41
+    r.session.update()
+    expect(r.take('values')).toEqual([{ time: 1.5, scan: 41, values: [['A', 2]], missing: [] }])
+  })
+
+  it("tells the program's forced names whenever they change, and again for another program", () => {
+    const r = rig()
+    r.now.forced = { B: true }
+    r.now.program = text('one')
+    r.session.update()
+    // no program is told of until its values are here, and none has forces
+    expect(r.take('forced')).toEqual([])
+    r.now.watch = keyed({ A: 1, B: true }, {})
+    r.session.update()
+    expect(r.take('forced')).toEqual([['B']])
+    // a new table of the same names says nothing
+    r.now.forced = { B: true }
+    r.session.update()
+    expect(r.take('forced')).toEqual([])
+    r.now.forced = { B: false, A: 3 }
+    r.session.update()
+    expect(r.take('forced')).toEqual([['A', 'B']])
+    r.now.forced = {}
+    r.session.update()
+    expect(r.take('forced')).toEqual([[]])
+    // the shell forgets a program's forces with it, so the next one's are told even when they are none
+    r.now.program = text('two')
+    r.now.watch = keyed({ A: 1 }, {})
+    r.session.update()
+    expect(r.take('forced')).toEqual([[]])
   })
 
   it('answers what the variables are', () => {
@@ -210,12 +251,12 @@ describe('names asked for in another case', () => {
     r.now.watch = keyed({ 'L1.Count': 5, b: 1 }, {})
     r.want(names('l1.count', 'L1.Count', 'B', 'nope'))
     r.session.update()
-    expect(r.take('values')).toEqual([{ time: 1.5, values: [['l1.count', 5], ['L1.Count', 5], ['B', 1]], missing: ['nope'] }])
+    expect(r.take('values')).toEqual([{ time: 1.5, scan: 3, values: [['l1.count', 5], ['L1.Count', 5], ['B', 1]], missing: ['nope'] }])
     // another program's names are its own
     r.now.program = text('two')
     r.now.watch = keyed({ 'L1.COUNT': 6 }, {})
     r.session.update()
-    expect(r.take('values')).toEqual([{ time: 1.5, values: [['l1.count', 6], ['L1.Count', 6]], missing: ['B', 'nope'] }])
+    expect(r.take('values')).toEqual([{ time: 1.5, scan: 3, values: [['l1.count', 6], ['L1.Count', 6]], missing: ['B', 'nope'] }])
   })
 })
 
@@ -225,10 +266,11 @@ describe('what a client of the live link changes', () => {
     const answers: unknown[] = []
     let ask: (a: { n: number; what: string; data?: unknown }) => void = () => {}
     const api = { attach() {}, detach() {}, program() {}, state() {}, values() {}, answer: (m) => void answers.push(m.answer), onWant: () => () => {}, onAsk: (cb) => ((ask = cb), () => {}) } as Partial<LiveLinkApi> as LiveLinkApi
-    const now: LiveSource = { program: text('one'), watch: keyed({ A: 1 }, {}), state: { ...STATE } }
+    const now: LiveSource = { program: text('one'), watch: keyed({ A: 1 }, {}), scan: 0, forced: {}, state: { ...STATE } }
     const put = (kind: string) => (name: string, v: string): string | null => (name === 'Nope' ? 'no such value' : (did.push([kind, name, v]), null))
+    const step = (ask: object): Promise<{ time: number; steps: number } | string> => (did.push(['step', ask]), Promise.resolve('until' in ask && ask.until !== undefined ? 'the sim is already at 9 s' : { time: 2.5, steps: 3 }))
     const load = (name: string, wasm: Uint8Array, manifest: unknown): Promise<string | null> => (did.push(['load', name, [...wasm], manifest]), Promise.resolve(name === 'bad' ? 'not a module' : null))
-    new LiveLinkSession(api, () => now, { write: put('write'), force: put('force'), holds: (n) => n !== 'Loose', release: (n) => void did.push(['release', n]), control: (a, sp) => (a === 'run' ? 'running already' : (did.push(sp === undefined ? [a] : [a, sp]), null)), load })
+    new LiveLinkSession(api, () => now, { write: put('write'), force: put('force'), holds: (n) => n !== 'Loose', release: (n) => void did.push(['release', n]), control: (a, sp) => (a === 'run' ? 'running already' : (did.push(sp === undefined ? [a] : [a, sp]), null)), step, load })
     return { now, did, answers, send: (what: string, data: unknown) => (ask({ n: 1, what, data }), answers.at(-1)) }
   }
   const program = sha256Hex('one')
@@ -268,6 +310,15 @@ describe('what a client of the live link changes', () => {
     expect(r.send('control', { action: 'speed', speed: 4 })).toEqual({ done: true })
     expect(r.send('load', { program })).toBeNull()
     expect(r.did).toEqual([['stop'], ['speed', 4]])
+  })
+
+  it('steps the run and answers where it stopped, or why it did not', async () => {
+    const r = changing()
+    r.send('control', { action: 'step', steps: 3 })
+    r.send('control', { action: 'step', until: 1 })
+    await new Promise((done) => setTimeout(done, 0))
+    expect(r.answers).toEqual([{ done: true, time: 2.5, steps: 3 }, { error: 'the sim is already at 9 s' }])
+    expect(r.did).toEqual([['step', { steps: 3, seconds: undefined, until: undefined }], ['step', { steps: undefined, seconds: undefined, until: 1 }]])
   })
 
   it('loads a program it was sent, of whatever runs or none, and answers once it is in', async () => {

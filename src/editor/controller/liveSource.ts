@@ -7,7 +7,7 @@ import type { LiveSource } from '../links/liveLink'
 import type { PublishedProgram } from '../links/opcUaServer'
 import type { ProgramState } from './program'
 
-type Deps = Pick<EditorController, 'store' | 'sim' | 'lastFrame'>
+type Deps = Pick<EditorController, 'store' | 'sim' | 'lastFrame' | 'plcForces'>
 
 export class LiveSourceState {
   /** the attach this was last asked about, and what is said of it */
@@ -39,6 +39,6 @@ export class LiveSourceState {
     if (watch && (watchIsEmpty(watch) || keySetOf(watch) === this.before)) watch = null
     if (watch) this.keys = keySetOf(watch)
     const time = s.running ? (ec.lastFrame?.simTime ?? 0) : 0
-    return { program: this.program, watch, state: { running: s.running, paused: s.running && s.paused, speed: s.timeScale, time, fault: p.lastFault?.message ?? null } }
+    return { program: this.program, watch, scan: ec.sim.plcState?.watchScans ?? 0, forced: ec.plcForces, state: { running: s.running, paused: s.running && s.paused, speed: s.timeScale, time, fault: p.lastFault?.message ?? null } }
   }
 }

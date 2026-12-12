@@ -116,7 +116,7 @@ test('a page of any origin may ask, but is told nothing without the token', () =
 
 test('hello and the variables', () =>
   rig(async ({ host, call }) => {
-    assert.deepEqual((await call('/v1/hello')).body, { oip: 1, app: 'Open Industry Project', version: '9.9.9', allowed: NONE, program: null, state: { running: false, paused: false, speed: 1, time: 0, fault: null } })
+    assert.deepEqual((await call('/v1/hello')).body, { oip: 1, app: 'Open Industry Project', version: '9.9.9', allowed: NONE, program: null, state: { running: false, paused: false, speed: 1, time: 0, fault: null }, forced: [] })
     assert.deepEqual((await call('/v1/variables')).body, { program: null, variables: [] })
     const p = page(host, 1)
     host.program(1, PROGRAM)
@@ -137,14 +137,40 @@ test('a stream is told of the program, then each change of what it asked for', (
     assert.deepEqual((await s.next('hello')).program, PROGRAM)
     assert.deepEqual(p.want, { all: false, names: ['A', 'Nope'] })
     host.values(1, { time: 2, values: [['A', 1], ['B', 1]], missing: ['Nope'] })
-    assert.deepEqual(await s.next('values'), { time: 2, values: { A: 1 } })
+    assert.deepEqual(await s.next('values'), { time: 2, scan: 0, values: { A: 1 } })
     assert.deepEqual(await s.next('missing'), { names: ['Nope'] })
     host.values(1, { time: 3, values: [['A', 1]], missing: ['Nope'] })
     host.values(1, { time: 4, values: [['A', NaN]], missing: [] })
-    assert.deepEqual(await s.next('values'), { time: 4, values: { A: 'NaN' } }, 'a value it holds is not sent again')
+    assert.deepEqual(await s.next('values'), { time: 4, scan: 0, values: { A: 'NaN' } }, 'a value it holds is not sent again')
     host.values(1, { time: 5, values: [['A', -Infinity]], missing: [] })
     assert.deepEqual((await s.next('values')).values, { A: '-Infinity' })
     assert.equal(s.events.filter(([n]) => n === 'missing').length, 1)
+  }))
+
+test('the scan a set of values was read at goes with it', () =>
+  rig(async ({ host, stream }) => {
+    page(host, 1)
+    host.program(1, PROGRAM)
+    const s = await stream({ names: ['A'] })
+    await s.next('hello')
+    host.values(1, { time: 2, scan: 40, values: [['A', 1]], missing: [] })
+    assert.deepEqual(await s.next('values'), { time: 2, scan: 40, values: { A: 1 } })
+  }))
+
+test('which names are forced: in hello, and an event when they change, forgotten with the program', () =>
+  rig(async ({ host, call, stream }) => {
+    page(host, 1)
+    host.forced(1, ['A'])
+    assert.deepEqual((await call('/v1/hello')).body.forced, [], 'no program, no forces')
+    host.program(1, PROGRAM)
+    host.forced(1, ['A', 'B'])
+    assert.deepEqual((await call('/v1/hello')).body.forced, ['A', 'B'])
+    const s = await stream({ names: ['A'] })
+    assert.deepEqual((await s.next('hello')).forced, ['A', 'B'])
+    host.forced(1, ['B'])
+    assert.deepEqual(await s.next('forced'), { names: ['B'] })
+    host.program(1, { ...PROGRAM, id: 'b' })
+    assert.deepEqual((await call('/v1/hello')).body.forced, [])
   }))
 
 test('a second stream is not given what the first last held', () =>
@@ -159,7 +185,7 @@ test('a second stream is not given what the first last held', () =>
     await settle()
     assert.equal(second.events.length, 1, JSON.stringify(second.events))
     host.values(1, { time: 3, values: [['A', 1]], missing: [] })
-    assert.deepEqual(await second.next('values'), { time: 3, values: { A: 1 } })
+    assert.deepEqual(await second.next('values'), { time: 3, scan: 0, values: { A: 1 } })
   }))
 
 test('state is an event only for more than its time', () =>
@@ -513,7 +539,7 @@ test('a change of another program, or a body it cannot read, does nothing', () =
     for (const b of ['{', [], null, {}, { values: { A: 1 } }, { program: id }, { program: id, values: {} }, { program: id, values: [1] }, bad, { program: id, values: { A: null } }, { program: id, values: { '': 1 } }, { program: 5, values: { A: 1 } }]) assert.equal(await post('/v1/write', b), 400, JSON.stringify(b))
     assert.equal(await post('/v1/write', `{"program":"${id}","values":{"A":1e999}}`), 400)
     for (const b of [{}, { program: id }, { program: id, names: [] }, { program: id, names: ['A'], all: true }, { program: id, all: false }, { program: id, names: [1] }]) assert.equal(await post('/v1/release', b), 400, JSON.stringify(b))
-    for (const b of [{}, { action: 'load' }, { action: 5 }, { action: 'speed' }, { action: 'speed', speed: '2' }, { action: 'speed', speed: null }]) assert.equal(await post('/v1/control', b), 400, JSON.stringify(b))
+    for (const b of [{}, { action: 'load' }, { action: 5 }, { action: 'speed' }, { action: 'speed', speed: '2' }, { action: 'speed', speed: null }, { action: 'step', steps: '3' }, { action: 'step', steps: 1, until: 2 }, { action: 'step', seconds: null }]) assert.equal(await post('/v1/control', b), 400, JSON.stringify(b))
     const m = { oip: 1 }
     for (const b of [{}, { wasm: 'AGFzbQ==' }, { manifest: m }, { wasm: '', manifest: m }, { wasm: 5, manifest: m }, { wasm: 'AGFzbQ==', manifest: [] }, { wasm: 'AGFzbQ==', manifest: null }, { wasm: 'not base64!', manifest: m }, { wasm: 'AGFzbQ==', manifest: m, name: '' }, { wasm: 'AGFzbQ==', manifest: m, name: 'x'.repeat(201) }]) assert.equal(await post('/v1/program', b), 400, JSON.stringify(b))
     assert.equal(p.sent.filter(([c]) => c === 'livelink:ask').length, 0)
@@ -591,6 +617,20 @@ test('what the editor refuses is told, and no answer is an error', () =>
     assert.equal((await post()).status, 503)
     p.answer = () => ({ error: 'the simulation is running already' })
     assert.deepEqual([(await post()).status, (await post()).body.error], [409, 'the simulation is running already'])
+  }))
+
+test('a step is waited for past what any other answer is', () =>
+  rig(async ({ may, host, call }) => {
+    may.control = true
+    const p = page(host, 1)
+    p.sent.push = function (e) {
+      Array.prototype.push.call(this, e)
+      const [channel, msg] = e
+      if (channel === 'livelink:ask' && msg.data?.action === 'step') setTimeout(() => host.answer(1, msg.n, { done: true, time: 2, steps: 60 }), 300)
+      return this.length
+    }
+    const r = await call('/v1/control', { method: 'POST', body: '{"action":"step","seconds":1}' })
+    assert.deepEqual([r.status, r.body], [200, { done: true, time: 2, steps: 60 }])
   }))
 
 test('what may be changed is remembered, off too, and only what was allowed', () => {
