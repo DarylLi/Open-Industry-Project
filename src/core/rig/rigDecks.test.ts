@@ -19,8 +19,9 @@ describe('laneObstructions', () => {
   })
 
   it('passes a solid at or under the deck top, beside the deck, or hung above it', () => {
-    expect(laneObstructions(rig([box('frame', [2, 0.4, 0.6], [0, 0.2, 0])]), {})).toEqual([])
-    expect(laneObstructions(rig([box('seam', [2, 0.4015, 0.6], [0, 0.20075, 0])]), {})).toEqual([])
+    expect(laneObstructions(rig([box('frame', [2, 0.39, 0.6], [0, 0.195, 0])]), {})).toEqual([])
+    // a body 1.5 mm proud, stopping short of the deck's ends, is ridden over
+    expect(laneObstructions(rig([box('seam', [1.9, 0.4015, 0.6], [0, 0.20075, 0])]), {})).toEqual([])
     // a side frame touching the deck's edge
     expect(laneObstructions(rig([box('side', [2, 0.6, 0.05], [0, 0.3, 0.315])]), {})).toEqual([])
     // a portal beam the cargo passes under
@@ -34,13 +35,17 @@ describe('laneObstructions', () => {
     expect(found).toHaveLength(1)
     expect(found[0]).toMatchObject({ link: 'frame', deck: 'deck' })
     expect(found[0]!.past).toBeCloseTo(0.005, 9)
-    // out past the side only, it is a frame beside the deck
-    expect(laneObstructions(rig([box('side', [2, 0.398, 0.3], [0, 0.199, 0.2])]), {})).toEqual([])
+    // ending at the deck's ends, cargo riding a few mm into the deck still meets its end face
+    const flush = laneObstructions(rig([box('flush', [2, 0.398, 0.3], [0, 0.199, 0.2])]), {})
+    expect(flush).toHaveLength(1)
+    expect(flush[0]!.past).toBeCloseTo(0, 9)
+    // stopping short of the ends and out past the side, it is a frame beside and under the deck
+    expect(laneObstructions(rig([box('side', [1.9, 0.398, 0.3], [0, 0.199, 0.2])]), {})).toEqual([])
     // 10 mm under the deck top the cargo clears it
     expect(laneObstructions(rig([box('low', [2.01, 0.39, 0.3], [0, 0.195, 0.2])]), {})).toEqual([])
     // a second deck in line covers the end, so nothing sticks out
     const next: RigLink = { name: 'next', shape: { kind: 'box', size: [1, 0.1, 0.6] }, offset: [1.5, 0.35, 0], conveys: true }
-    expect(laneObstructions(rig([next, box('under', [2.5, 0.398, 0.2], [0.75, 0.199, 0])]), {})).toEqual([])
+    expect(laneObstructions(rig([next, box('under', [2.4, 0.398, 0.2], [0.7, 0.199, 0])]), {})).toEqual([])
   })
 
   it('passes what is in the lane on purpose', () => {

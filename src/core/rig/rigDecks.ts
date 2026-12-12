@@ -23,7 +23,7 @@ export interface LaneObstruction {
   topY: number
   /** how far the solid reaches into the deck in plan, on the shorter of the two axes (m) */
   inset: number
-  /** set when the solid stops under the deck top: how far it reaches past the deck's edge in plan (m) */
+  /** set when the solid stops under the deck top: how far it reaches past the deck's end in plan, negative when it stops that short of it (m) */
   past?: number
 }
 
@@ -181,10 +181,10 @@ function runsOf(deck: RestDeck): (0 | 2)[] {
 
 /** How far a box reaches past the ends of the decks at this height (m), along the way `deck` runs: cargo comes on
  *  across an end, not a side. A deck's run is its longer side in plan, and both ways for a square one (a transfer).
- *  0 when the decks cover it. */
+ *  Negative when it stops short of every end, by how far; -Infinity when no deck at this height overlaps it. */
 function pastDecks(box: Box, deck: RestDeck, decks: readonly RestDeck[], top: number): number {
   const level = decks.filter((d) => Math.abs(d.box.max[1] - top) <= RISE)
-  let past = 0
+  let past = -Infinity
   for (const axis of runsOf(deck)) {
     const other = axis === 0 ? 2 : 0
     // the decks the box overlaps across the other axis are the ones that could cover it along this one
@@ -192,7 +192,7 @@ function pastDecks(box: Box, deck: RestDeck, decks: readonly RestDeck[], top: nu
     if (over.length === 0) continue
     past = Math.max(past, Math.min(...over.map((d) => d.box.min[axis])) - box.min[axis], box.max[axis] - Math.max(...over.map((d) => d.box.max[axis])))
   }
-  return past > 1e-4 ? past : 0
+  return past
 }
 
 /**
@@ -203,8 +203,9 @@ function pastDecks(box: Box, deck: RestDeck, decks: readonly RestDeck[], top: nu
  * purpose or not at rest: a link a joint moves (a stop blade, a pusher), a side guard or rail, an arrayed link,
  * another deck, and a wall that comes in from one side of the deck (a frame member or a guide narrowing the lane).
  *
- * A solid that stops within DIP under the deck's top counts as well when it reaches past an end of the deck where
- * no other deck covers it, with `past` set.
+ * A solid that stops within DIP under the deck's top counts as well when it reaches to within INSET of an end of
+ * the deck where no other deck covers it, or past it, with `past` set (negative when it stops short). Cargo rides
+ * up to DIP into a deck, so cargo coming on from a neighbour meets that end face.
  */
 export function laneObstructions(geo: RigGeometry, params: RigParams): LaneObstruction[] {
   const poses = rigWorldPoses(geo, {}, undefined, 1, params)
@@ -228,7 +229,7 @@ export function laneObstructions(geo: RigGeometry, params: RigParams): LaneObstr
       if (!inX || !inZ) continue
       if (under) {
         const past = pastDecks(box, d, decks, top)
-        if (past <= 0) continue
+        if (past <= -INSET) continue
         out.push({ link: l.name, deck: d.name, surfaceY: top, topY: box.max[1], inset: Math.min(ix, iz), past })
         break
       }

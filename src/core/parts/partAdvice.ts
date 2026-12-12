@@ -336,7 +336,7 @@ function adviceFor(pkg: PartPackage, glb: (asset: PartAsset) => Uint8Array | nul
       // A fixed solid standing up through a conveying deck stops the cargo riding it, and the run only shows a jam.
       for (const o of laneObstructions(rig, defaults)) {
         if (o.past !== undefined) {
-          warn(`link "${o.link}" is solid up to y = ${round(o.topY)}, just under the top of the conveying link "${o.deck}" (y = ${round(o.surfaceY)}), and reaches ${round(o.past)} m past an end of the deck: cargo coming on from a neighbour dips at the seam and catches on it. Lower it 10 mm or more under the deck top, stop it at the deck's end, or set \`collision: 'none'\` if it is only drawn`)
+          warn(`link "${o.link}" is solid up to y = ${round(o.topY)}, just under the top of the conveying link "${o.deck}" (y = ${round(o.surfaceY)}), and ${o.past > 1e-4 ? `reaches ${round(o.past)} m past an end of the deck` : 'ends at an end of the deck'}: cargo rides a few mm into a deck, so cargo coming on from a neighbour catches on its end. Lower it 10 mm or more under the deck top, or set \`collision: 'none'\` if it is only drawn`)
           continue
         }
         warn(`link "${o.link}" is solid up to y = ${round(o.topY)} inside the lane of the conveying link "${o.deck}" (top at y = ${round(o.surfaceY)}): cargo on the deck runs into it. Lower it to the deck top, move it out of the lane, or set \`collision: 'none'\` if it is only drawn`)
