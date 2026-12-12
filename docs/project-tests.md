@@ -388,7 +388,7 @@ reset with a box standing at the eye), or delete the fault from the test, and it
 ## The runner
 
 ```
-npm run test-project -- <project-folder> [--only <file-name-or-path>] [--trace <tag,tag,...|all>] [--between <from>,<to>] [--cargo <t,t,...>] [--context <seconds>] [--jobs <n>] [--json]
+npm run test-project -- <project-folder> [--only <file-name-or-path>] [--module <file.wasm> [--manifest <file.json>]] [--trace <tag,tag,...|all>] [--between <from>,<to>] [--cargo <t,t,...>] [--context <seconds>] [--jobs <n>] [--json] [--junit <file.xml>]
 ```
 
 | exit | meaning |
@@ -406,6 +406,33 @@ the working directory) runs that file alone, wherever it is: a control test kept
 stays green is run this way. A report leads with the file name. A manifest that lists its tests is what the app runs, and a `tests/*.test.json` it does not list is run
 too, with a note that the app will not run it until it is listed. `--list` lists each such file in the manifest
 before the run.
+
+**`--module prog.wasm` runs a [controller module](controller-module.md) in place of the project's program**, with
+its manifest beside it (`prog.json`) or named by `--manifest`. It is checked as Play checks one, and one that does not
+conform is exit 3 with the reason. The project's folder is not changed. This is how a compiler's CI tests each build of
+a program against a line that stays the same.
+
+**`--junit report.xml` also writes the results as JUnit XML** (core/project/junitReport.ts), which GitHub, GitLab,
+Jenkins and Azure show without a plugin: a test case per test, a failed check as a failure, a test that could not run
+as an error, and each test's checks as its output.
+
+Part code runs sandboxed, as in the app: the runner locks the realm down before any part is built
+([part-sandbox.md](part-sandbox.md)).
+
+### The standalone runner
+
+`packages/test-project` is the same command with everything it needs in one file, for a CI that has no checkout of
+this repository: `npm run build-test-project` writes `packages/test-project/dist/oip-test-project.mjs`, with the
+license texts of the third-party code in it beside it. It needs Node 22 or later and nothing else:
+
+```
+node oip-test-project.mjs <project-folder> --module build/program.wasm --junit results.xml
+```
+
+It reads the same folders and takes the same options, and its records are those of `npm run test-project`
+(`node scripts/check-test-project-package.mjs` runs both on the example projects and compares, in `npm run check`).
+The command (scripts/lib/testProjectCli.mjs) and what it runs (src/editor/project/projectTestKit.ts) are one copy for
+both; only how the kit is loaded differs (vite in the repository, the bundle in the package). It is not published yet.
 
 **`--cargo 5,10.5` lists every live cargo body at those times**: id, part (or `-` for a spawned box), kind, tint
 (`#e01010 (red)`), centre in world metres, tilt from upright and heading about +Y (`yawDeg`), in whole degrees. The heading is the plan

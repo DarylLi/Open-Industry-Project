@@ -323,6 +323,9 @@ Never hand-edit scene.json; these go through the same checks the editor does.
   prints how fast it ran (`ran 720s in 72.8s, 9.9x real time`), and long tests run several at a time (`--jobs <n>`
   sets how many, `--jobs 1` one after another). `--list` first adds each `tests/*.test.json` that project.json's
   `tests` does not list, so the app runs it too.
+  `--module prog.wasm` runs a controller module in place of the project's program, and `--junit report.xml` writes
+  JUnit XML for CI. `npm run build-test-project` builds the same command into one file that runs with Node alone
+  (packages/test-project, [project-tests.md](project-tests.md) "The standalone runner").
 - **`npm run check-flow -- <project-folder> [--test <name>] [--seconds N] [--input Tag=v@t] [--json]`** - what
   physically happened on the line: bodies spawned inside a solid, boxes dropped or lost, tipped, eye flickers with the tags that toggled, boxes still
   on a running conveyor. `--test` runs that test's timeline (inputs, uses, faults, duration) without its checks,

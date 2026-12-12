@@ -32,6 +32,7 @@ const steps = [
   ['built parts match their part.js sources', 'npm run build-parts -- --check'],
   ['baked wall lighting is current', 'npm run bake-walls -- --check'],
   ['example project tests', 'npm run test-project -- examples/projects/start-stop-motor'],
+  ['the standalone test runner runs tests as test-project does', 'node scripts/check-test-project-package.mjs'],
   // asks the npm registry, so it needs the network
   ['no high-severity advisories in shipped packages', 'node scripts/audit-deps.mjs'],
 ]

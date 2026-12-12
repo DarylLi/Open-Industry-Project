@@ -2,47 +2,60 @@
 // run one of them. The worker that runs tests beside the main thread (projectTestWorker.mjs) opens the folder through
 // this too, so both read the folder and run a test the same way, and a test's record is the same wherever it ran.
 
-import { dirname, resolve } from 'node:path'
-import { fileURLToPath } from 'node:url'
-import { createServer } from './cliVite.mjs'
-import { declareBuiltIns } from './builtIns.mjs'
+import { readFileSync } from 'node:fs'
+import { basename } from 'node:path'
 import { pickFolderTests } from './projectTests.mjs'
 import { readProjectFolder } from './projectFolderFiles.mjs'
 
-const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
+/**
+ * The controller module `--module` names, as a project holds one: `wasm` the module's file, `manifest` its manifest's
+ * (the module's path with .json for .wasm when left out). Checked as Play checks it. Answers `{ module }` or `{ error }`.
+ */
+export function moduleFromFiles(kit, { wasm, manifest }) {
+  const describe = manifest ?? wasm.replace(/\.wasm$/i, '') + '.json'
+  let bytes, json
+  try {
+    bytes = new Uint8Array(readFileSync(wasm))
+  } catch {
+    return { error: `cannot read the module ${wasm}` }
+  }
+  try {
+    json = JSON.parse(readFileSync(describe, 'utf8'))
+  } catch (e) {
+    return { error: `cannot read its manifest ${describe}: ${e instanceof Error ? e.message : String(e)}` }
+  }
+  const checked = kit.validateProjectModule(kit.projectModule(basename(wasm).replace(/\.wasm$/i, ''), bytes, json))
+  if (!checked.ok) return { error: checked.error }
+  try {
+    kit.moduleOf(checked.module)
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : String(e) }
+  }
+  return { module: checked.module }
+}
 
 /**
  * Open the tests of the project folder `target`.
  *
  * `only`: the `--only` filter. `traceTags`: tags to follow through each whole run, `'all'` of them, or null.
  * `cargoTimes`: sim times at which to list the live cargo, or null. `context`: how many seconds before a failed check
- * to record every tag that changed in (0: none).
+ * to record every tag that changed in (0: none). `module`: `{ wasm, manifest }`, a controller module every test runs
+ * in place of the project's own program, or null. `kit`: `{ kit, close }`, the loaded kit (projectTestVite.mjs `viteKit()` from the repository).
  *
- * Answers `{ loadErrors, close }` for a folder that does not load. Otherwise the folder's projects and tests as
- * scripts/lib/projectTests.mjs sorts them, `runOne(i)` and `close()`. `runOne(i)` runs `specs[i]` and answers its
- * record: `report`, the test's entry in `--json`, and `cargoMissed`, the asked-for cargo times the run ended before.
- * A record is plain data, so a worker can post it.
+ * Part code runs sandboxed, as in the app: the realm is locked down before any of it is built (docs/part-sandbox.md).
+ *
+ * Answers `{ loadErrors, close }` for a folder that does not load, or a module that does not conform. Otherwise the
+ * folder's projects and tests as scripts/lib/projectTests.mjs sorts them, `runOne(i)` and `close()`. `runOne(i)` runs
+ * `specs[i]` and answers its record: `report`, the test's entry in `--json`, and `cargoMissed`, the asked-for cargo
+ * times the run ended before. A record is plain data, so a worker can post it.
  */
-export async function openProjectTests({ target, only, traceTags, cargoTimes, context }) {
-  const vite = await createServer({
-    configFile: false,
-    root: repo,
-    logLevel: 'error',
-    appType: 'custom',
-    optimizeDeps: { noDiscovery: true },
-  })
-  const close = () => vite.close()
+export async function openProjectTests({ target, only, traceTags, cargoTimes, context, module: moduleFiles = null, kit: given }) {
+  const { kit, close } = given
   try {
-    // the app's built-in parts: a format-3 project names them by id and keeps no copy (scripts/lib/builtIns.mjs)
-    await declareBuiltIns(vite)
-    const { folderFilesToProject } = await vite.ssrLoadModule('/src/core/project/projectFolder.ts')
-    const { validateTestSpec, TraceRecorder, formatTrace } = await vite.ssrLoadModule('/src/core/project/projectTest.ts')
-    const { CargoSnapshots } = await vite.ssrLoadModule('/src/core/project/projectProbe.ts')
-    const { moduleOf } = await vite.ssrLoadModule('/src/plc/moduleProgram.ts')
-    const { runProjectTest } = await vite.ssrLoadModule('/src/editor/project/projectTestRunner.ts')
-    const { formatFlowFact, summarizeFlowFacts } = await vite.ssrLoadModule('/src/core/flow/flowFacts.ts')
-    const { validatePart, formatPartDiagnostics } = await vite.ssrLoadModule('/src/sim/validatePart.ts')
-    const initJolt = (await vite.ssrLoadModule('jolt-physics')).default
+    if (!kit.lockdownRealm()) throw new Error('could not lock the realm down; refusing to run part code unsandboxed')
+    const { folderFilesToProject, validateTestSpec, TraceRecorder, formatTrace, CargoSnapshots, moduleOf, runProjectTest, formatFlowFact, summarizeFlowFacts, validatePart, formatPartDiagnostics, junitReport, initJolt } = kit
+    // the app's built-in parts: a format-3 project names them by id and keeps no copy
+    kit.declareBuiltInParts()
 
     const bakePart = (manifestJson, behaviorJs) => {
       let manifest
@@ -54,6 +67,9 @@ export async function openProjectTests({ target, only, traceTags, cargoTimes, co
       const r = validatePart(manifest, behaviorJs)
       return r.ok && r.package ? { package: r.package } : { error: formatPartDiagnostics(r.diagnostics) }
     }
+
+    const swapped = moduleFiles ? moduleFromFiles(kit, moduleFiles) : null
+    if (swapped?.error) return { loadErrors: [`--module: ${swapped.error}`], close }
 
     const loaded = folderFilesToProject(readProjectFolder(target), { bakePart })
     if (!loaded.ok) return { loadErrors: loaded.errors, close }
@@ -67,6 +83,8 @@ export async function openProjectTests({ target, only, traceTags, cargoTimes, co
     // its other scenes is the project it will be when the app opens it, carrying the tests that named it. Each test
     // runs against its own project, so a result here means what it meant before.
     const projects = [loaded.project, ...(loaded.splitOff ?? [])]
+    // --module: every test runs the module given, as a project that holds it would (its program text stays beside it)
+    if (swapped) for (const p of projects) p.module = swapped.module
     // Each test is named by its FILE where it has one (sort.test.json), which is what `--only` matches first and what
     // a report leads with, so two tests whose display names share a word stay apart. A file in tests/ the manifest
     // does not list runs here too, with a note that the app will not run it until it is listed (scripts/lib/projectTests.mjs).
@@ -132,7 +150,7 @@ export async function openProjectTests({ target, only, traceTags, cargoTimes, co
       }
     }
 
-    return { projects, all, bad, specs, unreadable, ambiguous, runOne, close, format: { formatTrace, formatFlowFact, summarizeFlowFacts } }
+    return { projects, all, bad, specs, unreadable, ambiguous, runOne, close, format: { formatTrace, formatFlowFact, summarizeFlowFacts, junitReport } }
   } catch (e) {
     await close()
     throw e

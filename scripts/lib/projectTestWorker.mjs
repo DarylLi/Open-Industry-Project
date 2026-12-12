@@ -6,18 +6,22 @@
 // folder is open (the main thread holds the names against its own, in case the folder changed between the two reads),
 // then `{ i, record }` for each test run.
 
-import { parentPort, workerData } from 'node:worker_threads'
+import { parentPort } from 'node:worker_threads'
 import { openProjectTests } from './projectTestRun.mjs'
 
-const opened = await openProjectTests(workerData)
-const end = async () => {
-  await opened.close()
-  process.exit(0)
-}
-if (opened.loadErrors) await end()
+/** Serve the tests `asked` names to the main thread, with the kit `loadKit()` answers. */
+export async function serveTests(asked, loadKit) {
+  const opened = await openProjectTests({ ...asked, kit: await loadKit() })
+  const end = async () => {
+    await opened.close()
+    process.exit(0)
+  }
+  if (opened.loadErrors) await end()
 
-parentPort.on('message', (m) => {
-  if (m.close) void end()
-  else parentPort.postMessage({ i: m.i, record: opened.runOne(m.i) })
-})
-parentPort.postMessage({ ready: true, names: opened.specs.map((s) => s.name) })
+  parentPort.on('message', (m) => {
+    if (m.close) void end()
+    else parentPort.postMessage({ i: m.i, record: opened.runOne(m.i) })
+  })
+  parentPort.postMessage({ ready: true, names: opened.specs.map((s) => s.name) })
+}
+

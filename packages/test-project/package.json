@@ -1,0 +1,37 @@
+{
+  "name": "@oip/test-project",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Run an Open Industry Project project's tests headless: its scene's physics and its PLC program or controller module, stepped in simulated time and checked. One file, Node alone, for CI.",
+  "license": "MIT",
+  "author": "Automation Standard LLC and Contributors",
+  "homepage": "https://www.openindustryproject.org/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Open-Industry-Project/Open-Industry-Project.git",
+    "directory": "packages/test-project"
+  },
+  "bugs": "https://github.com/Open-Industry-Project/Open-Industry-Project/issues",
+  "type": "module",
+  "bin": {
+    "oip-test-project": "dist/oip-test-project.mjs"
+  },
+  "files": [
+    "dist/oip-test-project.mjs",
+    "dist/THIRD_PARTY_LICENSES.txt",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "keywords": [
+    "open-industry-project",
+    "oip",
+    "simulation",
+    "plc",
+    "iec-61131-3",
+    "testing",
+    "ci"
+  ]
+}
