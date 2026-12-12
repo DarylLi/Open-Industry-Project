@@ -572,7 +572,6 @@ function InspectorBody({ store, state, controller, packageThumbnails }: Inspecto
         effCollapsed={effCollapsed}
         toggle={toggle}
         openCtx={openCtx}
-        update={update}
       />
       {/* the filter searches the params below it, so a part with none (a group) has no filter */}
       {editableSpecs.length > 0 && (

@@ -1,7 +1,7 @@
 // --- Transform fold (Position / Rotation; live pose via the throttled view stream) ---
 
 import { normalizeAngle } from '../../../core/math'
-import { translateParts, yawParts } from '../../../core/scene/offsetParts'
+import { poseParts, translateParts, yawParts } from '../../../core/scene/offsetParts'
 import type { PartInstance, PartType } from '../../../core/types'
 import { paramDesc } from '../paramDescriptions'
 import type { EditorStore } from '../../store/store'
@@ -9,7 +9,6 @@ import { useLiveValue } from '../../useLiveValue'
 import { AxisInput, Fold, useShownLengthUnit, VectorRow } from './fields'
 import type { OpenCtx } from './menu'
 import { coerceVec3 } from './paramLogic'
-import type { Update } from './shared'
 import { defineMessages, t } from '../../../core/i18n'
 
 const M = defineMessages('inspector.transform', {
@@ -25,7 +24,8 @@ const M = defineMessages('inspector.transform', {
  * The editor chrome skips those high-frequency updates for performance (see EditorStore.subscribe);
  * keeping the live read to this small section keeps that saving while showing the moving values.
  *
- * Over several parts a field the parts disagree on is mixed, and a typed value sets it on each. A relative entry
+ * Over several parts a field the parts disagree on is mixed, and a typed value sets it on each. A part's descendants
+ * ride along with a typed value (poseParts), so moving a group moves what it holds. A relative entry
  * ("+= 1.2", see parseOffset) moves the selection the way the gizmo does: Position offsets every part and its
  * descendants, Rotation Y turns them all about the selection's centre.
  */
@@ -38,7 +38,6 @@ export function TransformSection({
   effCollapsed,
   toggle,
   openCtx,
-  update,
 }: {
   store: EditorStore
   committed: PartInstance
@@ -49,7 +48,6 @@ export function TransformSection({
   effCollapsed: Record<string, boolean>
   toggle: (path: string) => void
   openCtx: OpenCtx
-  update: Update
 }) {
   // live pose: while a drag streams transient scenes, getState() carries the moving parts even though
   // the React stream skipped them. useLiveValue rides the throttled view stream so the fields track the
@@ -66,9 +64,12 @@ export function TransformSection({
     const scene = store.getState().scene
     store.commit(multi ? `${label} (${ids.length})` : label, { ...scene, parts: move(scene.parts) }, { coalesceKey: `param:${ids.join(',')}:${key}` })
   }
+  // a typed value sets each selected part, and its descendants ride along as they do under the gizmo
+  const setPose = (label: string, key: string, pose: (p: PartInstance) => PartInstance) =>
+    offset(label, key, (parts) => poseParts(parts, ids, pose))
   const mixedBy = (of: (p: PartInstance) => number): boolean => targets.some((p) => of(p) !== of(part))
   const setAxis = (label: string, key: string, axis: 0 | 1 | 2, v: number) =>
-    update(label, key, (p) => {
+    setPose(label, key, (p) => {
       const position: [number, number, number] = [...p.position]
       position[axis] = v
       return { ...p, position }
@@ -91,7 +92,7 @@ export function TransformSection({
             accept: coerceVec3,
             setValue: (v) => {
               const a = v as readonly number[]
-              update('Move part', 'pos', (p) => ({ ...p, position: [a[0]!, a[1]!, a[2]!] }))
+              setPose('Move part', 'pos', (p) => ({ ...p, position: [a[0]!, a[1]!, a[2]!] }))
             },
           })
         }
@@ -126,7 +127,7 @@ export function TransformSection({
             accept: coerceVec3,
             setValue: (v) => {
               const a = v as readonly number[]
-              update('Rotate part', 'rot', (p) => ({
+              setPose('Rotate part', 'rot', (p) => ({
                 ...p,
                 rotationX: normalizeAngle(a[0]!),
                 rotationY: normalizeAngle(a[1]!),
@@ -135,7 +136,7 @@ export function TransformSection({
             },
             revert: rotated
               ? () =>
-                  update('Rotate part', 'rot', (p) => {
+                  setPose('Rotate part', 'rot', (p) => {
                     const q = { ...p } as PartInstance
                     delete q.rotationX
                     delete q.rotationZ
@@ -153,7 +154,7 @@ export function TransformSection({
           disabled={disabled}
           mixed={mixedBy((p) => p.rotationX ?? 0)}
           onCommit={(v) =>
-            update('Rotate part', 'rot', (p) => ({ ...p, rotationX: normalizeAngle((v * Math.PI) / 180) }))
+            setPose('Rotate part', 'rot', (p) => ({ ...p, rotationX: normalizeAngle((v * Math.PI) / 180) }))
           }
         />
         <AxisInput
@@ -164,7 +165,7 @@ export function TransformSection({
           disabled={disabled}
           mixed={mixedBy((p) => p.rotationY)}
           onCommit={(v) =>
-            update('Rotate part', 'rot', (p) => ({ ...p, rotationY: normalizeAngle((v * Math.PI) / 180) }))
+            setPose('Rotate part', 'rot', (p) => ({ ...p, rotationY: normalizeAngle((v * Math.PI) / 180) }))
           }
           onOffset={(d) => offset('Rotate part', 'rot', (parts) => yawParts(parts, ids, (d * Math.PI) / 180))}
         />
@@ -176,7 +177,7 @@ export function TransformSection({
           disabled={disabled}
           mixed={mixedBy((p) => p.rotationZ ?? 0)}
           onCommit={(v) =>
-            update('Rotate part', 'rot', (p) => ({ ...p, rotationZ: normalizeAngle((v * Math.PI) / 180) }))
+            setPose('Rotate part', 'rot', (p) => ({ ...p, rotationZ: normalizeAngle((v * Math.PI) / 180) }))
           }
         />
       </VectorRow>
