@@ -18,7 +18,7 @@ import { rigSolids } from '../rig/rigSolids'
 import { createSdkPart } from '../scene/scene'
 
 /** A param as declared: its key plus every field of its spec (label, desc, group, unit, range, options...). */
-export type CatalogParam = { key: string } & ParamSpec
+export type CatalogParam = { key: string; namesRowsOf?: string } & ParamSpec
 
 export interface CatalogSignal {
   name: string
@@ -90,7 +90,17 @@ const r3 = (n: number): number => Math.round(n * 1000) / 1000 + 0
 const dataCopy = <T>(v: T): T => (v === undefined ? v : (JSON.parse(JSON.stringify(v)) as T))
 
 export function catalogParams(pkg: Pick<PartPackage, 'params'>): CatalogParam[] {
-  return Object.entries(pkg.params ?? {}).map(([key, spec]) => ({ key, ...dataCopy(spec) }))
+  // a text param that names another param's rows (a robot's waypointNames) holds one name per line
+  const names = new Map<string, string>()
+  for (const [key, spec] of Object.entries(pkg.params ?? {})) {
+    if (spec?.type !== 'numberList') continue
+    if (spec.rowNames) names.set(spec.rowNames, key)
+    if (spec.program?.names) names.set(spec.program.names, key)
+  }
+  return Object.entries(pkg.params ?? {}).map(([key, spec]) => {
+    const of = spec?.type === 'string' ? names.get(key) : undefined
+    return of ? { key, namesRowsOf: of, ...dataCopy(spec) } : { key, ...dataCopy(spec) }
+  })
 }
 
 export function catalogSignals(pkg: Pick<PartPackage, 'params'>): CatalogSignal[] {
@@ -256,6 +266,7 @@ export function paramConstraint(p: CatalogParam): string {
   if (p.options) bits.push(`one of ${p.options.map((o) => o.value).join(' | ')}`)
   if (p.values) bits.push(p.values.map((v) => `${v.value}=${v.label}`).join(', '))
   if (p.type === 'numberList') bits.push(`rows of ${p.arity ?? 1}${p.columns ? ` (${p.columns.join(', ')})` : ''}`)
+  if (p.namesRowsOf) bits.push(`one name per line, for the rows of ${p.namesRowsOf}`)
   return bits.join(' ')
 }
 
