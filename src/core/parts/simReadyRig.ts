@@ -3,7 +3,7 @@
 // fields give what the link is. Pure: it reads the parsed glTF JSON and returns the rig, bounds, ports and conveyor,
 // or the problems that stop it. The model itself is the part's one asset, carved into links by `keepNode` and
 // `hideNodes`.
-import type { ConveyorDecl, MeshNodeSlide, MeshNodeSpin, PartPort, RigGeometry, RigJoint, RigLink } from './partPackage'
+import type { ConveyorDecl, MeshNodeSlide, MeshNodeSpin, PartMaterial, PartPort, RigGeometry, RigJoint, RigLink } from './partPackage'
 import { apply, emptyBox, growBox, isEmpty, mul, nodeMatrix, type Box3Like } from '../glbBox'
 
 /** The convention's version this reader knows. */
@@ -21,7 +21,9 @@ type GltfNode = any
  *  `lamps` go on the mesh link that draws the node, and `spinNodes` and `slideNodes` on that link's mesh shape. */
 const LINK_FIELDS = ['shape', 'hidden', 'collision', 'conveys', 'bed', 'friction', 'sideGuard', 'sideRail', 'beam', 'zone', 'grip', 'loadCell', 'camera', 'array'] as const
 const NODE_FIELDS = new Set<string>(['link', 'flow', 'joint', 'port', 'lamps', 'spinNodes', 'slideNodes', ...LINK_FIELDS])
-const SCENE_FIELDS = new Set(['v', 'id', 'name', 'description', 'category', 'attribution', 'origin', 'conveyor'])
+const SCENE_FIELDS = new Set(['v', 'id', 'name', 'description', 'category', 'attribution', 'origin', 'conveyor', 'materials'])
+/** a material's fields that name an image asset, which an imported part has none of: its one asset is the model */
+const TEXTURE_FIELDS = ['albedo', 'orm', 'normal'] as const
 
 /** What the scene's `extras.oip` says about the part. */
 export interface SimReadyHeader {
@@ -33,6 +35,8 @@ export interface SimReadyHeader {
   attribution?: string
   origin?: string | Vec3
   conveyor?: ConveyorDecl
+  /** the package's materials, which a mesh link, a dressing or a unit load names by id (a stretch wrapper's film) */
+  materials?: PartMaterial[]
 }
 
 /** A part read from a sim-ready model. */
@@ -42,6 +46,9 @@ export interface SimReadyPart {
   ports: PartPort[]
   /** the straight bed's length and width (m), from the decks that no joint moves; null without a straight bed */
   bed: { length: number; width: number } | null
+  /** the turntable bed's round deck: the link carrying the joint that turns it, and how far its decks reach from the
+   *  axis (m); null without a turntable bed */
+  turntable: { deck: string; joint: string; radius: number } | null
   /** what the behavior can drive and read, for the script's comment: decks in the order setSurfaceVelocity takes them */
   handles: { joints: string[]; beams: string[]; zones: string[]; decks: string[]; lamps: string[] }
   /** what was read other than as written, one line each */
@@ -160,6 +167,14 @@ export function simReadyPart(json: GltfJson, asset = 'model'): SimReadyResult {
   if (o0 !== undefined && typeof o0 !== 'string' && !(Array.isArray(o0) && o0.length === 3 && o0.every((v) => typeof v === 'number' && Number.isFinite(v))))
     problems.push('scene extras.oip.origin: a node\'s name, or a point [x, y, z] in the model\'s axes')
   if (head.conveyor !== undefined && !isObj(head.conveyor)) problems.push('scene extras.oip.conveyor: an object, the manifest\'s conveyor declaration')
+  if (head.materials !== undefined) {
+    if (!Array.isArray(head.materials) || !head.materials.every((m) => isObj(m) && typeof m.id === 'string' && m.id !== ''))
+      problems.push('scene extras.oip.materials: a list of the manifest\'s materials, each with an id')
+    else
+      for (const m of head.materials as Record<string, unknown>[])
+        for (const k of TEXTURE_FIELDS)
+          if (m[k] !== undefined) problems.push(`scene extras.oip.materials "${String(m.id)}": ${k} names an image, and the model is the part's one asset; give color, metalness, roughness or a pattern`)
+  }
   const header = head as unknown as SimReadyHeader
 
   // the node tree, with each node's world matrix and parent
@@ -386,7 +401,10 @@ export function simReadyPart(json: GltfJson, asset = 'model'): SimReadyResult {
   let bed: SimReadyPart['bed'] = null
   if (header.conveyor?.bed === 'straight') {
     const decks = links.filter((l) => l.conveys === true && !l.parent && l.shape.kind === 'box')
-    if (decks.length === 0) problems.push('scene extras.oip.conveyor: a straight bed needs a conveys deck that no joint moves')
+    if (decks.length === 0)
+      problems.push(
+        `scene extras.oip.conveyor: a straight bed needs a conveys deck that no joint moves${links.some((l) => l.conveys === true) ? '; a deck that turns about Y on its joint is a turntable bed: "bed": "turntable"' : ''}`,
+      )
     else {
       const b = emptyBox()
       for (const l of decks) {
@@ -403,15 +421,66 @@ export function simReadyPart(json: GltfJson, asset = 'model'): SimReadyResult {
         notes.push(`the decks run x ${r6(b.min[0]!)}..${r6(b.max[0]!)} with their top at y ${r6(b.max[1]!)}: a straight bed's origin is mid-deck on the deck top, so move extras.oip.origin there`)
     }
   }
+  // the turntable bed: a conveys deck under a node that turns about Y. The turning frame becomes the round deck the bed
+  // is read from (conveyorBeds rotatingDeckView), its rim where the decks' ends reach, so neighbours butt it there
+  let turntable: SimReadyPart['turntable'] = null
+  if (header.conveyor?.bed === 'turntable') {
+    const turnsAboutY = (n: NodeInfo): boolean => {
+      const j = n.oip!.joint as { type?: unknown; axis?: unknown }
+      if (j.type !== 'revolute' || !isVec3(j.axis)) return false
+      const a = qApply(frameOf(n).quat, j.axis)
+      const len = Math.hypot(a[0], a[1], a[2])
+      return len > 0 && Math.abs(Math.abs(a[1]) / len - 1) < 1e-6
+    }
+    const decksOf = (n: NodeInfo): RigLink[] => links.filter((l) => l.conveys === true && l.parent === frameName.get(n) && l.shape.kind === 'box')
+    const turning = marked.filter((n) => isMover(n) && turnsAboutY(n) && decksOf(n).length > 0)
+    if (turning.length !== 1) {
+      problems.push(
+        turning.length === 0
+          ? 'scene extras.oip.conveyor: a turntable bed needs a conveys deck under a node whose joint turns about Y (a revolute extras.oip.joint with axis [0, 1, 0])'
+          : `scene extras.oip.conveyor: a turntable bed turns one deck, and ${turning.map((n) => `"${n.name}"`).join(' and ')} each turn one`,
+      )
+    } else {
+      const n = turning[0]!
+      const decks = decksOf(n)
+      // how far the decks reach from the axis: each deck's end, the middle of its end face along its flow
+      let radius = 0
+      let height = 0
+      for (const l of decks) {
+        const s = (l.shape as { size: Vec3 }).size
+        const flow = qApply((l.quat ?? [0, 0, 0, 1]) as Quat, [s[0] / 2, 0, 0])
+        for (const k of [1, -1]) radius = Math.max(radius, Math.hypot(l.offset[0] + k * flow[0], l.offset[2] + k * flow[2]))
+        height = Math.max(height, s[1])
+      }
+      const frame = links.find((l) => l.name === frameName.get(n))!
+      // drawn by the model and solid through the decks, so the round deck is the bed's outline alone
+      frame.shape = { kind: 'cylinder', radius: r6(radius), height: r6(height) }
+      frame.hidden = true
+      frame.collision = 'none'
+      // the bed reads the rig's first revolute joint as its deck's
+      const deckJoint = joints.find((j) => j.link === frame.name)!
+      joints.splice(joints.indexOf(deckJoint), 1)
+      joints.unshift(deckJoint)
+      turntable = { deck: frame.name, joint: deckJoint.name, radius: r6(radius) }
+      // the deck top in the part's frame, where the bed's surface is read (at the origin's height)
+      const f = frameOf(n)
+      let top = -Infinity
+      for (const l of decks) top = Math.max(top, f.pos[1] - origin[1] + qApply(f.quat, l.offset)[1] + (l.shape as { size: Vec3 }).size[1] / 2)
+      const ax = f.pos[0] - origin[0]
+      const az = f.pos[2] - origin[2]
+      if (Math.hypot(ax, az) > 0.005 || Math.abs(top) > 0.005)
+        notes.push(`the deck turns about x ${r6(ax)}, z ${r6(az)} with its top at y ${r6(top)}: a turntable's origin is on its axis at the deck top, so move extras.oip.origin there`)
+    }
+  }
   if (problems.length) return { ok: false, problems }
 
   const geometry: RigGeometry = { kind: 'rig', links, joints, bounds }
-  return { ok: true, part: { header, geometry, ports, bed, handles, notes } }
+  return { ok: true, part: { header, geometry, ports, bed, turntable, handles, notes } }
 }
 
 /** What an author added to an imported part, carried onto the rig a re-exported model makes. */
 export type SimReadyKeep =
-  | { ok: true; geometry: RigGeometry; ports: PartPort[]; kept: { links: string[]; joints: string[]; ports: string[] }; notes: string[] }
+  | { ok: true; geometry: RigGeometry; ports: PartPort[]; materials: PartMaterial[]; kept: { links: string[]; joints: string[]; ports: string[]; materials: string[] }; notes: string[] }
   | { ok: false; problems: string[] }
 
 /** equal as JSON, whatever order the keys were written in */
@@ -427,17 +496,17 @@ function same(a: unknown, b: unknown): boolean {
 }
 
 /**
- * The rig and ports a re-exported model makes, with what the author added to the part kept. `before` is the part as
+ * The rig, ports and materials a re-exported model makes, with what the author added to the part kept. `before` is the part as
  * its folder holds it, `beforeModel` what the folder's earlier model makes when read again, and `next` what the new
- * model makes. A link, joint or port of `before` that `beforeModel` does not make is the author's: it is kept, after
+ * model makes. A link, joint, port or material of `before` that `beforeModel` does not make is the author's: it is kept, after
  * the new model's own. One the model makes is the model's, and the new model's version replaces it; when the author
  * had changed it, a note says so, since that change has to go into the model. A kept name that the new model now
  * makes too is a problem, as the two cannot both be kept.
  */
 export function keepAuthored(
-  before: { geometry: RigGeometry; ports?: readonly PartPort[] },
-  beforeModel: { geometry: RigGeometry; ports: readonly PartPort[] },
-  next: { geometry: RigGeometry; ports: readonly PartPort[] },
+  before: { geometry: RigGeometry; ports?: readonly PartPort[]; materials?: readonly PartMaterial[] },
+  beforeModel: { geometry: RigGeometry; ports: readonly PartPort[]; materials?: readonly PartMaterial[] },
+  next: { geometry: RigGeometry; ports: readonly PartPort[]; materials?: readonly PartMaterial[] },
 ): SimReadyKeep {
   const problems: string[] = []
   const notes: string[] = []
@@ -459,6 +528,9 @@ export function keepAuthored(
   const links = pick('link', before.geometry.links, beforeModel.geometry.links, next.geometry.links)
   const joints = pick('joint', before.geometry.joints, beforeModel.geometry.joints, next.geometry.joints)
   const ports = pick('port', before.ports ?? [], beforeModel.ports, next.ports)
+  // a material is named by its id
+  const named = (ms: readonly PartMaterial[] | undefined) => (ms ?? []).map((m) => ({ ...m, name: m.id }))
+  const materials = pick('material', named(before.materials), named(beforeModel.materials), named(next.materials)).map(({ name: _, ...m }) => m as PartMaterial)
   if (problems.length) return { ok: false, problems }
 
   const allLinks = new Set([...next.geometry.links, ...links].map((l) => l.name))
@@ -468,7 +540,8 @@ export function keepAuthored(
     ok: true,
     geometry: { ...next.geometry, links: [...next.geometry.links, ...links], joints: [...next.geometry.joints, ...joints] },
     ports: [...next.ports, ...ports],
-    kept: { links: links.map((l) => l.name), joints: joints.map((j) => j.name), ports: ports.map((p) => p.name) },
+    materials: [...(next.materials ?? []), ...materials],
+    kept: { links: links.map((l) => l.name), joints: joints.map((j) => j.name), ports: ports.map((p) => p.name), materials: materials.map((m) => m.id) },
     notes,
   }
 }

@@ -396,7 +396,8 @@ definePart({
       // cancels the deck's, putting the bed's local origin on the cargo datum (roller tops at y = 0).
       { name: 'roller', parent: 'deck', shape: { kind: 'frame' }, offset: [0, 0.122, 0] },
       // the convey lane - the powered roller bed as a hidden `conveys` box whose top is the cargo datum (the part
-      // origin). Static + root-level: a conveys body never rotates with a joint, so the behavior steers its
+      // origin). Static + root-level by choice: a conveys link under the deck would turn with the joint and carry its
+      // cargo round, but a turning box cannot reach the rim (below), so this one stays put and the behavior steers its
       // world-space surface velocity to track the deck's current yaw.
       //
       // IT REACHES THE RIM, and that is the whole point of its shape. A neighbour butts the PLATE (the snap end

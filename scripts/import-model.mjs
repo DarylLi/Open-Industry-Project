@@ -9,10 +9,10 @@
 // A GLB is a part when it is sim-ready: its nodes carry the rig's own fields in `extras.oip`
 // (docs/sim-ready-models.md, core/parts/simReadyRig.ts). The import writes a part folder (manifest.json, the model
 // under assets/, and a behavior.js that does nothing yet), then runs check-part on it. --update rewrites the rig,
-// bounds, ports, conveyor and model of a folder that already holds the part and keeps its behavior.js and the rest of
-// its manifest, so a re-exported model comes back in without losing the script written for it. It reads the folder's
-// earlier model again to tell the links, joints and ports the import made from those the author added, and keeps the
-// author's (core keepAuthored); with --force it replaces the whole rig. The part's name, description, category and
+// bounds, ports, conveyor, materials and model of a folder that already holds the part and keeps its behavior.js and
+// the rest of its manifest, so a re-exported model comes back in without losing the script written for it. It reads the
+// folder's earlier model again to tell the links, joints, ports and materials the import made from those the author
+// added, and keeps the author's (core keepAuthored); with --force it replaces the whole rig. The part's name, description, category and
 // attribution follow the new model the same way: one the author left as the earlier model had it takes the new
 // model's, and one the author changed stays theirs. --name, --description and --attribution set those manifest fields
 // over the model's own (the credit a CC BY model asks for).
@@ -188,6 +188,7 @@ async function importSimReady(file) {
   // any other in the manifest is the author's and is kept.
   let geometry = part.geometry
   let ports = part.ports
+  let materials = h.materials ?? []
   let keptByAuthor = null
   // the part's words: on --update a field the author left as the earlier model had it takes the new model's, and one
   // the author changed stays theirs, as the links do
@@ -207,7 +208,11 @@ async function importSimReady(file) {
     }
     if (!beforeModel || kept.geometry?.kind !== 'rig')
       fail(`--update: ${earlierFile ?? `${out} names no model asset`} is missing or not a sim-ready model, so the links you added cannot be told from the model's. Put it back, or give --force to replace the whole rig with the new model's.`, 1)
-    const k = read.keepAuthored({ geometry: kept.geometry, ports: kept.ports }, beforeModel, { geometry: part.geometry, ports: part.ports })
+    const k = read.keepAuthored(
+      { geometry: kept.geometry, ports: kept.ports, materials: kept.materials },
+      { ...beforeModel, materials: beforeModel.header.materials },
+      { geometry: part.geometry, ports: part.ports, materials },
+    )
     if (!k.ok) {
       console.error(`could not update ${out}:`)
       for (const p of k.problems) console.error(`  ${p}`)
@@ -215,6 +220,7 @@ async function importSimReady(file) {
     }
     geometry = k.geometry
     ports = k.ports
+    materials = k.materials
     keptByAuthor = k
     const was = beforeModel.header ?? {}
     for (const key of ['name', 'description', 'category', 'attribution']) {
@@ -236,6 +242,11 @@ async function importSimReady(file) {
   delete manifest.ports
   if (h.conveyor) manifest.conveyor = h.conveyor
   if (ports.length) manifest.ports = ports
+  // the model's materials replace those of the same id; with --force, which does not read the earlier model, the
+  // part's others stay, as its other manifest fields do
+  if (kept && flags.has('--force')) materials = [...materials, ...(kept.materials ?? []).filter((m) => !materials.some((x) => x.id === m.id))]
+  delete manifest.materials
+  if (materials.length) manifest.materials = materials
   // a text field over the manifest's limit is refused before anything is written, with where it came from
   const tooLong = Object.entries(textLimits).filter(([k, max]) => typeof manifest[k] === 'string' && manifest[k].length > max)
   if (tooLong.length) {
@@ -259,9 +270,11 @@ async function importSimReady(file) {
     links: g.links.length,
     joints: g.joints.length,
     ports: ports.length,
+    materials: materials.map((m) => m.id),
     ...(keptByAuthor ? { kept: keptByAuthor.kept, keptNotes: keptByAuthor.notes } : {}),
     ...(update ? { textFromModel: Object.keys(fromModel).filter((k) => !(k in given)), textKept: textKept.filter((k) => !(k in given)) } : {}),
     bed: part.bed,
+    turntable: part.turntable,
     handles: part.handles,
     notes: part.notes,
   }
@@ -277,11 +290,11 @@ async function importSimReady(file) {
     process.exit(check.status === 0 ? 0 : 1)
   } else {
     console.log(`${update ? 'updated' : 'wrote'} ${out} (${manifest.id})`)
-    console.log(`  ${g.links.length} links, ${g.joints.length} joints, ${ports.length} ports${part.bed ? `, a straight bed ${part.bed.length} x ${part.bed.width} m` : ''}`)
+    console.log(`  ${g.links.length} links, ${g.joints.length} joints, ${ports.length} ports${materials.length ? `, materials ${materials.map((m) => m.id).join(', ')}` : ''}${part.bed ? `, a straight bed ${part.bed.length} x ${part.bed.width} m` : ''}${part.turntable ? `, a turntable bed: ${part.turntable.deck} turns on ${part.turntable.joint}, its rim at ${part.turntable.radius} m` : ''}`)
     if (update) console.log(`  behavior.js kept${part.bed ? `: its locked length and width params should read ${part.bed.length} and ${part.bed.width}` : ''}`)
     if (keptByAuthor) {
-      const { links, joints, ports: p } = keptByAuthor.kept
-      const all = [...links.map((x) => `link ${x}`), ...joints.map((x) => `joint ${x}`), ...p.map((x) => `port ${x}`)]
+      const { links, joints, ports: p, materials: m } = keptByAuthor.kept
+      const all = [...links.map((x) => `link ${x}`), ...joints.map((x) => `joint ${x}`), ...p.map((x) => `port ${x}`), ...m.map((x) => `material ${x}`)]
       console.log(all.length ? `  kept, as yours and not the model's: ${all.join(', ')}` : '  the earlier model made every link, joint and port: nothing of yours to keep')
       for (const n of keptByAuthor.notes) console.log(`  note: ${n}`)
     }

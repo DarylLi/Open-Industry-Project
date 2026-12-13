@@ -2,6 +2,9 @@ import { describe, expect, it } from 'vitest'
 import { keepAuthored, simReadyBehavior, simReadyPart, type SimReadyPart } from './simReadyRig'
 import { qApply, rigWorldPoses, type Quat } from '../rig/rigPose'
 import { validatePartPackage } from './partValidate'
+import { clearPackages, registerPackage } from './partRegistry'
+import { bedOf, conveyorLocalEnds } from '../conveyor/conveyorBeds'
+import type { PartInstance } from '../types'
 
 // A glTF JSON built in the test: each mesh is a unit-free box given by its POSITION accessor's min and max, which is
 // all the import reads of a mesh.
@@ -245,6 +248,111 @@ describe('simReadyPart', () => {
   })
 })
 
+/**
+ * A pallet turntable: "Table" draws the frame, "Origin" is on the axis at the deck top, "Deck" turns about Y and
+ * carries the hidden lane, a 1.2 x 0.02 x 0.8 m roller deck. A pinion turns on the table, geared to the deck.
+ */
+function turntable(over: { scene?: Record<string, unknown>; deck?: Record<string, unknown> } = {}) {
+  return model(
+    [
+      { name: 'Table', mesh: 0, children: [1, 2, 4, 5] },
+      { name: 'Origin', translation: [0, 0.5, 0] },
+      { name: 'Deck', translation: [0, 0.48, 0], children: [3], extras: { oip: { joint: { name: 'turn', type: 'revolute', axis: [0, 1, 0], min: -3.2, max: 3.2 }, ...over.deck } } },
+      { name: 'COL_Lane', mesh: 1, translation: [0, 0.01, 0], extras: { oip: { hidden: true, conveys: true } } },
+      { name: 'Pinion', mesh: 2, translation: [0.7, 0.3, 0], extras: { oip: { joint: { name: 'pinion', type: 'revolute', axis: [0, 1, 0], min: -1, max: 1 } } } },
+      { name: 'PortW', translation: [-0.6, 0.5, 0], extras: { oip: { port: { out: [-1, 0], width: 0.8 } } } },
+    ],
+    { v: 1, id: 'acme.turntable', name: 'Pallet turntable', origin: 'Origin', conveyor: { bed: 'turntable', surface: 'roller', speedParam: 'speed' }, ...over.scene },
+    [
+      [[-0.65, 0, -0.65], [0.65, 0.5, 0.65]],
+      [[-0.6, -0.01, -0.4], [0.6, 0.01, 0.4]],
+      [[-0.05, -0.05, -0.05], [0.05, 0.05, 0.05]],
+    ],
+  )
+}
+
+describe('simReadyPart: a turntable bed', () => {
+  it('makes the turning node the round deck the bed is read from, its rim where the lane ends', () => {
+    const part = read(turntable())
+    const deck = part.geometry.links.find((l) => l.name === 'Deck')!
+    expect(deck).toMatchObject({ shape: { kind: 'cylinder', radius: 0.6, height: 0.02 }, hidden: true, collision: 'none' })
+    // the bed reads the first revolute joint as its deck's, though the model lists the pinion's too
+    expect(part.geometry.joints[0]).toMatchObject({ name: 'turn', link: 'Deck' })
+    expect(part.turntable).toEqual({ deck: 'Deck', joint: 'turn', radius: 0.6 })
+    // the lane turns with the deck
+    expect(part.geometry.links.find((l) => l.name === 'COL_Lane')).toMatchObject({ parent: 'Deck', conveys: true })
+    expect(part.notes).toEqual([])
+  })
+
+  it('makes a package the validator accepts, which snaps as a turntable: its ends on the rim at plus and minus X', () => {
+    const part = read(turntable())
+    const params = { speed: { type: 'number' as const, default: 0, min: -3, max: 3 } }
+    const pkg = {
+      format: 7 as const,
+      id: 'acme.turntable',
+      name: 'Pallet turntable',
+      params,
+      behavior: simReadyBehavior(part, 'Pallet turntable'),
+      geometry: part.geometry,
+      conveyor: part.header.conveyor,
+      ports: part.ports,
+      assets: [{ id: 'model', mime: 'model/gltf-binary', data: 'Z2xURg==' }],
+    }
+    expect(validatePartPackage(pkg)).toEqual([])
+    registerPackage(pkg as never)
+    try {
+      const placed = { id: 't', type: 'part', packageId: 'acme.turntable', position: [0, 0, 0], rotationY: 0, params: {} } as unknown as PartInstance
+      expect(bedOf(placed)?.kind).toBe('turntable')
+      expect(conveyorLocalEnds(placed).map((e) => [e.end, e.x, e.z])).toEqual([['front', 0.6, 0], ['back', -0.6, 0]])
+    } finally {
+      clearPackages()
+    }
+  })
+
+  it('says when the origin is off the axis or the deck top, and refuses a turntable with no turning deck', () => {
+    expect(read(turntable({ scene: { origin: [0.1, 0.5, 0] } })).notes.join('\n')).toMatch(/turns about x -0.1, z 0 with its top at y 0: a turntable's origin is on its axis at the deck top/)
+    const flat = turntable()
+    ;(flat.nodes[2] as { extras: { oip: Record<string, unknown> } }).extras.oip.joint = { name: 'turn', type: 'revolute', axis: [1, 0, 0], min: -1, max: 1 }
+    const r = simReadyPart(flat)
+    expect(!r.ok && r.problems.join('\n')).toMatch(/a turntable bed needs a conveys deck under a node whose joint turns about Y/)
+    // a straight bed on a turning deck says what the bed is
+    const straight = simReadyPart(turntable({ scene: { conveyor: { bed: 'straight', surface: 'roller' } } }))
+    expect(!straight.ok && straight.problems.join('\n')).toMatch(/is a turntable bed: "bed": "turntable"/)
+  })
+})
+
+describe('simReadyPart: zones and materials', () => {
+  it('reads a zone from an empty node and the package materials from the scene, for dress, join and mark', () => {
+    const json = machine({ scene: { materials: [{ id: 'film', color: [0.8, 0.85, 0.9], roughness: 0.2 }] } })
+    json.nodes.push({ name: 'station', translation: [0, 1.2, 0], extras: { oip: { zone: { size: [1, 0.8, 1.9] } } } })
+    ;(json.nodes[0] as { children: number[] }).children.push(json.nodes.length - 1)
+    const part = read(json)
+    expect(part.geometry.links.find((l) => l.name === 'station')).toMatchObject({ shape: { kind: 'frame' }, offset: [0, 0.4, 0], zone: { size: [1, 0.8, 1.9] } })
+    expect(part.handles.zones).toEqual(['station'])
+    expect(part.header.materials).toEqual([{ id: 'film', color: [0.8, 0.85, 0.9], roughness: 0.2 }])
+  })
+
+  it('refuses a material that names an image, or one without an id', () => {
+    const r = simReadyPart(machine({ scene: { materials: [{ id: 'film', albedo: 'tex' }] } }))
+    expect(!r.ok && r.problems.join('\n')).toMatch(/materials "film": albedo names an image/)
+    const r2 = simReadyPart(machine({ scene: { materials: [{ color: [1, 1, 1] }] } }))
+    expect(!r2.ok && r2.problems.join('\n')).toMatch(/materials: a list of the manifest's materials, each with an id/)
+  })
+
+  it('keeps a material the author added through a re-export, and takes the model\'s own from the new model', () => {
+    const was = read(machine({ scene: { materials: [{ id: 'film', color: [1, 1, 1] }] } }))
+    const next = read(machine({ scene: { materials: [{ id: 'film', color: [0.5, 0.5, 0.5] }] } }))
+    const k = keepAuthored(
+      { geometry: was.geometry, ports: was.ports, materials: [{ id: 'film', color: [1, 1, 1] }, { id: 'tape', color: [0.6, 0.4, 0.2] }] },
+      { ...was, materials: was.header.materials },
+      { geometry: next.geometry, ports: next.ports, materials: next.header.materials },
+    )
+    if (!k.ok) throw new Error(k.problems.join('\n'))
+    expect(k.materials).toEqual([{ id: 'film', color: [0.5, 0.5, 0.5] }, { id: 'tape', color: [0.6, 0.4, 0.2] }])
+    expect(k.kept.materials).toEqual(['tape'])
+  })
+})
+
 describe('keepAuthored', () => {
   // the part as its folder holds it: the import's rig, then a zone link, a joint on it and a port the author added,
   // and a change to the model's beam
@@ -265,7 +373,7 @@ describe('keepAuthored', () => {
     const next = read(machine({ pusher: { joint: { name: 'push', type: 'prismatic', axis: [0, 0, 1], min: 0, max: 0.6 } } }))
     const k = keepAuthored(authored(), read(machine()), next)
     if (!k.ok) throw new Error(k.problems.join('\n'))
-    expect(k.kept).toEqual({ links: ['WrapZone'], joints: ['lift'], ports: ['extra'] })
+    expect(k.kept).toEqual({ links: ['WrapZone'], joints: ['lift'], ports: ['extra'], materials: [] })
     expect(k.geometry.links.map((l) => l.name)).toEqual([...next.geometry.links.map((l) => l.name), 'WrapZone'])
     expect(k.geometry.joints.find((j) => j.name === 'push')?.max).toBe(0.6)
     expect(k.geometry.links.find((l) => l.name === 'PE_In')?.beam).toEqual(next.geometry.links.find((l) => l.name === 'PE_In')?.beam)

@@ -1,5 +1,5 @@
 // A sim-ready model (a GLB whose nodes carry `extras.oip`, docs/sim-ready-models.md) as a new part: the rig, bounds,
-// ports and conveyor core/parts/simReadyRig.ts reads from it, the model as the part's one asset, and a behavior that
+// ports, conveyor and materials core/parts/simReadyRig.ts reads from it, the model as the part's one asset, and a behavior that
 // does nothing yet. Import part and the import_model agent tool both call it; scripts/import-model.mjs writes the same
 // part to a folder.
 import { parseGlb } from '../../core/glbBox'
@@ -43,6 +43,7 @@ export function simReadyImport(bytes: Uint8Array, fileName: string): SimReadyImp
       ...(h.description ? { description: h.description } : {}),
       ...(h.attribution ? { attribution: h.attribution } : {}),
       ...(h.conveyor ? { conveyor: h.conveyor } : {}),
+      ...(h.materials?.length ? { materials: h.materials } : {}),
       ...(r.part.ports.length ? { ports: r.part.ports } : {}),
     },
   }

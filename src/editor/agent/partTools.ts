@@ -669,6 +669,7 @@ async function importSimReadyPart(ctx: AgentToolContext, readModel: NonNullable<
     joints: g.joints.length,
     ports: r.read.ports.map((p) => p.name),
     ...(r.read.bed ? { bed: r.read.bed } : {}),
+    ...(r.read.turntable ? { turntable: r.read.turntable } : {}),
     handles: r.read.handles,
     ...(r.read.notes.length ? { notes: r.read.notes } : {}),
     next: 'check_part on the part, then write its behavior with edit_part_definition',
