@@ -73,9 +73,9 @@ a hand-written pose or param skips them.
 
 ## 2. Wire and program
 
-- Name every tag once, by function (`InfeedRun`, `DischargeEye`), and set it on the part's tag param.
-- Declare each signal with its direction: `VAR_INPUT` for what the program reads (sensors, buttons), `VAR_OUTPUT`
-  for what it commands. Then `check-wiring` catches a tag wired the wrong way round, the most common mistake.
+- Wire a tag by setting it on the part's tag param, and declare it with its direction: `VAR_INPUT` for what the
+  program reads (sensors, buttons), `VAR_OUTPUT` for what it commands. Then `check-wiring` catches a tag wired the
+  wrong way round, the most common mistake.
 - A test's `inputs` reach only a `VAR_INPUT` or a variable wired to a part. A plain `VAR Start : BOOL` cannot be
   pressed by a test, and `run_test` warns about it.
 - A program that is one `PROGRAM Main ... END_PROGRAM` also answers to bare names. With two or more `PROGRAM`
@@ -100,9 +100,8 @@ a hand-written pose or param skips them.
 
 ## 4. A change request
 
-Run the kept tests before you edit, so you know they pass. Make the change, add a test for the new behaviour,
-prove that test fails on the old program, and run every test again. A lane added to a sort must not change where
-the other colours go. Keep a `passed` + `color` check per lane.
+Keep a `passed` + `color` check per lane: a lane added to a sort must not change where the other colours go, and
+only a check per lane shows it.
 
 ## When a check fails
 

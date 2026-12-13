@@ -147,8 +147,9 @@ describe('the honesty clauses', () => {
     expect(agentGuideMarkdown(doc(scene(TAG_SPECS, {})))).toContain('does not prove it runs on a physical')
   })
 
-  it('warns that geometry is not checked by anything', () => {
-    expect(agentGuideMarkdown(doc(scene(TAG_SPECS, {})))).toContain('Almost nothing checks geometry')
+  it('warns that geometry is checked only in part', () => {
+    expect(agentGuideMarkdown(doc(scene(TAG_SPECS, {})))).toContain('Geometry is checked only in part')
+    expect(agentGuideMarkdown(doc(scene(TAG_SPECS, {})))).toMatch(/Nothing reports a part left floating/)
   })
 
   // an agent told it was the only writer treated the folder as the one source, never used the editing tools, and

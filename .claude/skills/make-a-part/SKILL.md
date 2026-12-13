@@ -76,7 +76,6 @@ test cannot see:
 
 - the model sits inside the footprint `get_part_source` reports; a rig's `bounds` are declared, not measured,
   so an imported model can float above or sink below them. Fix `geometry.bounds`, not the model;
-- the part faces the way the line flows, and a sensor or a mount faces its host;
 - moving links turn about the right point: drive a joint from the behavior and look again.
 
 A machine from a model that carries cargo through it needs a conveyor bed before a line can use it: other conveyors
