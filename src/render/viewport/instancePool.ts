@@ -1,6 +1,7 @@
 import { BufferGeometry, Group, InstancedBufferAttribute, InstancedMesh, Matrix4, type Material, type Mesh, type Object3D, type Scene } from 'three'
 import { bucketCapacity } from '../parts/instanceCapacity'
 import { geometryContentKey, geometryVersion } from '../parts/geometryKey'
+import { POOL_FOLLOWED_INSTANCE_ATTRS, instanceAttrWriteCount } from '../parts/instanceAttrWrites'
 import { isWebGPURenderMode } from '../renderMode'
 import { createBundleCapableGroup, markBundleDirtyPart, mountOpaqueBundleGroupBefore, notifyBundleStructureChanged, releaseBundleGroup } from '../bundleGroups'
 import { retireGeometry, retireInstancedMeshOnly } from '../gpuRetire'
@@ -621,10 +622,15 @@ export class InstancePoolManager {
    * Per-frame follower for dynamic per-instance attributes (today: the belt fabric scroll). Sources
    * stay authoritative - each part's tick writes its own bank's attribute - and this re-copies any
    * member whose attribute version moved since the last bake/sync into the pooled wrapper's buffer.
-   * Version-gated per member, so an idle scene (nothing scrolling) does no copies and no uploads; a
-   * running scene copies a few floats per belt. Call once per rendered frame, after part ticks.
+   * It looks at the members only on a frame after a write (instanceAttrWrites.ts): comparing every
+   * member's versions every frame cost 1.5 ms a frame at 800 belts with nothing changed. A bake copies
+   * every member, so a pool parked during a write is current when it returns. Call once per rendered
+   * frame, after part ticks.
    */
   syncInstancedAttrs(): void {
+    const writes = instanceAttrWriteCount()
+    if (writes === this.syncedAttrWrites) return
+    this.syncedAttrWrites = writes
     for (const entry of this.pools.values()) {
       const attrs = entry.attrs
       if (!attrs || entry.mesh.parent !== this.poolGroup) continue
@@ -662,6 +668,9 @@ export class InstancePoolManager {
   }
 
   private tiers: ReadonlyMap<string, number> = new Map()
+
+  /** instanceAttrWriteCount() when syncInstancedAttrs last walked the members */
+  private syncedAttrWrites = -1
 
   /**
    * Write-through drag: re-bake only the given parts' instance rows from their sources' current
@@ -1023,11 +1032,23 @@ function poolable(mesh: InstancedMesh): boolean {
   if (mesh.count <= 0) return false
   if (mesh.userData.dynamicInstances === true) return false // per-frame instanceMatrix (unset in production today - see header)
   if (mesh.instanceColor) return false // per-instance colour would need a colour-buffer merge too
+  if (!followsInstanceAttrs(mesh)) return false
   if (mesh.layers.mask !== DEFAULT_LAYER_MASK) return false // ghosts (overlay)
   if (Array.isArray(mesh.material)) return false // multi-material draws by geometry groups; the pool wrapper has none → the copy would draw nothing
   const mat = mesh.material
   if (sortedBlend(mat)) return false
   if (mat &&(mat as Material).userData?.spinUniform) return false // rollers (incl. turntable-deck)
+  return true
+}
+
+/** Whether every per-instance attribute the mesh carries is one syncInstancedAttrs follows. Their writers
+ *  report each write (instanceAttrWrites.ts) and the sync runs only after one, so a pooled copy of any
+ *  other attribute would go stale. */
+function followsInstanceAttrs(mesh: Mesh): boolean {
+  const attributes = mesh.geometry.attributes
+  for (const name in attributes) {
+    if ((attributes[name] as InstancedBufferAttribute).isInstancedBufferAttribute && !POOL_FOLLOWED_INSTANCE_ATTRS.has(name)) return false
+  }
   return true
 }
 
@@ -1037,6 +1058,7 @@ function poolable(mesh: InstancedMesh): boolean {
  *  material. */
 function poolableUnit(mesh: Mesh): boolean {
   if (mesh.children.length > 0) return false
+  if (!followsInstanceAttrs(mesh)) return false
   if (mesh.layers.mask !== DEFAULT_LAYER_MASK) return false
   if (Array.isArray(mesh.material)) return false
   const mat = mesh.material

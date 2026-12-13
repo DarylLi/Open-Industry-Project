@@ -4,6 +4,7 @@ import type { InstanceTransform } from '../../core/parts/partApi'
 import { webgpuNodeFactory } from '../renderMode'
 import { BELT_TEX_PERIOD, beltWeaveTexture } from './common'
 import { animClockEpoch, animClockUniform, rebaseAnim, rebaseAnimForWrap } from './animClock'
+import { noteInstanceAttrWrite } from './instanceAttrWrites'
 import type { BeltTextureVariant } from './common'
 
 /**
@@ -141,6 +142,7 @@ export function writeFabricBankAttributes(mesh: InstancedMesh, instances: readon
     uvArr[i * 4 + 3] = d?.[3] ?? 0
   }
   fUv.needsUpdate = true
+  noteInstanceAttrWrite()
   mesh.userData.beltFabricBank = true
   writeFabricBankScroll(mesh, base, rate)
 }
@@ -155,6 +157,7 @@ export function flipFabricBankU(mesh: InstancedMesh): void {
     arr[i + 1] = -arr[i + 1]!
   }
   fUv.needsUpdate = true
+  noteInstanceAttrWrite()
 }
 
 /**
@@ -175,6 +178,7 @@ export function writeFabricBankScrolls(mesh: InstancedMesh, base: ArrayLike<numb
     arr[i * 2 + 1] = rate[i]!
   }
   fScroll.needsUpdate = true
+  noteInstanceAttrWrite()
 }
 
 /**
@@ -197,4 +201,5 @@ export function writeFabricBankScroll(mesh: InstancedMesh, base: number, rate: n
     arr[i + 1] = rate
   }
   fScroll.needsUpdate = true
+  noteInstanceAttrWrite()
 }
