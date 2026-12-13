@@ -552,8 +552,10 @@ const COMMAND_DEFS: readonly Command[] = [
     id: 'file.saveProject',
     label: 'Save Project to Folder…',
     group: 'File',
-    enabled: (ctx) => (getOipProjectApi() !== null || supportsFolderLink()) && editable(ctx),
-    disabledReason: (ctx) => (getOipProjectApi() === null && !supportsFolderLink() && editable(ctx) ? t(MSG_NO_PICKER) : null),
+    // Not `editable`: it writes the document (store.snapshotProject), which leaves out what a run owns, so it goes on
+    // while the line runs, as the autosave into a project's own folder does
+    enabled: (ctx) => (getOipProjectApi() !== null || supportsFolderLink()) && !ctx.state.readOnly,
+    disabledReason: (ctx) => (getOipProjectApi() === null && !supportsFolderLink() && !ctx.state.readOnly ? t(MSG_NO_PICKER) : null),
     run: ({ store, controller }) => {
       if (getOipProjectApi() !== null) return void saveProjectToFolder(store, controller)
       void saveAndLinkProjectFolder(store, controller).then((error) => {
@@ -571,8 +573,9 @@ const COMMAND_DEFS: readonly Command[] = [
     // The desktop has its own (Open Project Folder, through the shell). Electron's Chromium would offer the
     // browser picker too, and a second host for the same document would run two conflicting syncs.
     webOnly: true,
-    enabled: (ctx) => supportsFolderLink() && !supportsFolderSync() && editable(ctx),
-    disabledReason: (ctx) => (!supportsFolderLink() && editable(ctx) ? t(MSG_NO_PICKER) : null),
+    // it opens the folder's project, which stops the run (beginFolderLink), as Open Project does
+    enabled: (ctx) => supportsFolderLink() && !supportsFolderSync() && leavesProject(ctx),
+    disabledReason: (ctx) => (!supportsFolderLink() && leavesProject(ctx) ? t(MSG_NO_PICKER) : null),
     run: ({ store, controller }) =>
       void linkProjectFolder(store, controller).then((error) => {
         // the picker is a user gesture, so an alert is the right weight here; failures from the

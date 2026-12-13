@@ -503,6 +503,48 @@ describe('a linked folder is kept in step both ways', () => {
     expect(dir.text('scene.json')).toContain('later')
   })
 
+  // the command is offered during a run (commands.ts), so saving must neither stop the run nor swap the scene
+  it('Save to Folder during a run writes the project and leaves the run going', async () => {
+    const store = new EditorStore()
+    store.loadProject({ ...sampleProject(), name: 'Running' })
+    store.setRunning(true)
+    const guard = { leaveForSceneSwap: vi.fn(() => store.setRunning(false)) }
+    const dir = new MemoryFolder('fresh')
+    expect(await saveProjectToFolderHandle(dir.handle(), store, guard)).toBeNull()
+    await syncFolderNow()
+    expect(JSON.parse(dir.text(PROJECT_MANIFEST)!).name).toBe('Running')
+    expect(guard.leaveForSceneSwap).not.toHaveBeenCalled()
+    expect(store.getState().running).toBe(true)
+  })
+
+  // cargo the run made into a part (a box clicked or dropped mid-run) is the run's: the folder never gets it, and Stop
+  // takes it out of the scene as it does without a folder
+  it('Save to Folder during a run leaves the run-owned cargo out of the folder, and Stop leaves none behind', async () => {
+    const store = new EditorStore()
+    store.loadProject({ ...sampleProject(), name: 'Running' })
+    store.commit('Add group', { ...store.getState().scene, parts: [group('kept')] })
+    const owned = new Set(['bx_run'])
+    store.setLiveCargoHost({ pose: () => null, runScoped: (ids) => ids.forEach((id) => owned.add(id)), runScopedIds: () => owned })
+    store.setRunning(true)
+    store.setRunScene({ ...store.getState().scene, parts: [...store.getState().scene.parts, group('bx_run')] })
+    const dir = new MemoryFolder('fresh')
+    expect(await saveProjectToFolderHandle(dir.handle(), store)).toBeNull()
+    expect(dir.text('scene.json')).toContain('kept')
+    expect(dir.text('scene.json')).not.toContain('bx_run')
+    // an edit mid-run is written as the document, still without the run's box
+    store.commit('Add group', { ...store.getState().scene, parts: [...store.getState().scene.parts, group('mid-run')] })
+    await syncFolderNow()
+    expect(dir.text('scene.json')).toContain('mid-run')
+    expect(dir.text('scene.json')).not.toContain('bx_run')
+    // Stop, as the controller does it: drop the run's parts, then forget them
+    store.setAuthored({ ...store.getState().scene, parts: store.getState().scene.parts.filter((p) => p.id !== 'bx_run') })
+    owned.clear()
+    store.setRunning(false)
+    await syncFolderNow()
+    expect(store.getState().scene.parts.map((p) => p.id)).toEqual(['kept', 'mid-run'])
+    expect(dir.text('scene.json')).not.toContain('bx_run')
+  })
+
   // Save (Ctrl+S) in the browser with a linked folder: the folder is where the work is, so that is what
   // Save writes and names - not "Saved in this browser", and not a desktop-only picker.
   it('Save writes into the linked folder at once and says so', async () => {

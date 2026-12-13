@@ -84,8 +84,8 @@ const saveHint = (): string =>
 
 /**
  * A row's tooltip: why it is greyed while it is, otherwise what it does. A disabled control that keeps
- * advertising what it would do reads as broken. Running is the global block every file action shares
- * (commands.ts `editable`), so it is said here once rather than by each command.
+ * advertising what it would do reads as broken. A run greys the file actions that would change what it is using
+ * (commands.ts `editable`), and that reason is said here once rather than by each command.
  */
 function rowTitle(id: string, state: EditorState): string | undefined {
   if (!commandEnabled(id)) {

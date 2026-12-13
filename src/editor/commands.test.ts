@@ -293,10 +293,17 @@ describe('why a command is greyed out', () => {
   })
 
   it('stays quiet when the block is the global one a surface already explains', () => {
-    // Running / read-only are the toolbar's own message; a command repeating them would double up.
+    // read-only is the toolbar's own message; a command repeating it would double up
     for (const id of ['file.linkFolder', 'file.saveProject']) {
-      expect(getCommand(id)!.disabledReason?.(ctx({ running: true }))).toBeNull()
       expect(getCommand(id)!.disabledReason?.(ctx({ readOnly: true }))).toBeNull()
+    }
+  })
+
+  // Saving writes the document, which leaves out what the run owns; linking opens another project, which stops the
+  // run as Open Project does. So a run is not what greys them: here only the missing picker does, and says so.
+  it('does not grey the folder commands for a run', () => {
+    for (const id of ['file.linkFolder', 'file.saveProject']) {
+      expect(getCommand(id)!.disabledReason?.(ctx({ running: true, readOnly: false })), id).toMatch(/Export Project/)
     }
   })
 
