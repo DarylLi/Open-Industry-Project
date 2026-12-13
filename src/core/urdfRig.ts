@@ -44,7 +44,8 @@ export interface UrdfRigNote {
    * `second-parent`: a link is the child of more than one joint; the first one places it.
    * `fixed-in-place`: a floating or planar joint, which a rig cannot move, holds its link where it was described.
    * `no-limit`: a revolute or prismatic joint without a usable `<limit>`; it got ±π (or ±1 m).
-   * `mimic`: a joint follows one the part cannot follow (missing, fixed, or itself following), so it moves on its own.
+   * `mimic`: a joint follows one the part cannot follow (missing, fixed, or a chain of followers that comes back to
+   *  itself), so it moves on its own.
    */
   code: 'unknown-link' | 'second-parent' | 'fixed-in-place' | 'no-limit' | 'mimic'
   subject: string
@@ -202,8 +203,15 @@ export function urdfToRig(robot: UrdfRobot, { drawn, boxes, collisionBoxes, tool
     if (j.limit?.velocity !== undefined && j.limit.velocity > 0) speeds[joint.name] = j.limit.velocity
     if (j.mimic) {
       const leader = byName.get(j.mimic.joint)
-      const leaderName = leader && !leader.mimic ? jointNames.get(leader.name) : undefined
-      if (leaderName && leader !== j) {
+      // a leader may follow another in turn; a chain that comes back round to a joint it passed cannot be posed
+      const seen = new Set([j])
+      let loops = false
+      for (let at = leader; at && !loops; at = at.mimic ? byName.get(at.mimic.joint) : undefined) {
+        loops = seen.has(at)
+        seen.add(at)
+      }
+      const leaderName = leader && !loops ? jointNames.get(leader.name) : undefined
+      if (leaderName) {
         joint.mimic = { joint: leaderName, ...(j.mimic.multiplier !== 1 ? { multiplier: j.mimic.multiplier } : {}), ...(j.mimic.offset !== 0 ? { offset: j.mimic.offset } : {}) }
       } else notes.push({ code: 'mimic', subject: j.name })
     }

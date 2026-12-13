@@ -884,11 +884,17 @@ export interface RigJoint {
     /** This joint follows another: it is posed at the leader's value × `multiplier` (default 1) + `offset` (default 0),
      *  then held to its own limits. A gripper's second finger is the usual case. The host poses it everywhere the
      *  leader is posed (the sim, the rendered FK, the teach gizmo), so the behavior commands only the leader, and
-     *  `ctx.setJoint` on a follower changes nothing. The leader must be another joint of the rig that follows none.
-     *  The teach gizmo and the PLC panel leave a follower out. A follower cannot gear to a joint that turns without
-     *  end (a pinion on a rotor, a tail drum at another diameter): the leader's position wraps each turn and the
-     *  follower is held to its limits. Make such a follower a servo with `modulo` of its own and run both from the
-     *  behavior, the follower at the ratio (`ctx.servos.<name>.moveVelocity`). */
+     *  `ctx.setJoint` on a follower changes nothing. The leader is another joint of the rig, and may follow another in
+     *  turn (wheels 2 to 18 of a sorter following wheel 1, which follows the drive), as long as the chain ends at a
+     *  joint that follows none: a chain that comes back round to itself is refused. A follower takes its leader as the
+     *  leader is posed. The teach gizmo and the PLC panel leave a follower out.
+     *
+     *  A follower may gear to a joint that turns without end (a servo with `modulo`, or a revolute follower of one): a
+     *  pinion on a rotor, a film roll on a wrapper's arm, a tail drum at another diameter. The leader's value is then its
+     *  travel, never wrapped, so the follower turns on at the ratio through every turn. A revolute follower of one whose
+     *  min / max cover a turn turns without end too, and its limits do not hold it. A prismatic follower of one, and a
+     *  revolute one limited to less than a turn, runs from its min to its max and starts again at min, so its limits
+     *  are one pitch of what it moves (the slats of a slat conveyor, a helix of slats turned by one slat). */
     mimic?: {
         joint: string;
         multiplier?: number;
@@ -984,7 +990,8 @@ export interface RigServo {
     /** defaults to maxAccel */
     maxDecel?: number;
     /** a revolute servo that turns without end, its position wrapping at this many radians (2π for a full turn); the
-     *  joint's min / max then do not limit it */
+     *  joint's min / max then do not limit it. Its `position` and `ctx.measured.joints` read wrapped, and the joint is
+     *  posed at its travel, so a joint following it ({@link RigJoint.mimic}) turns on at any ratio. */
     modulo?: number;
 }
 

@@ -4,10 +4,9 @@
 // bodies (rigBuild.ts), hands the instance over here and drives it once per step, after tickBehaviors.
 import type Jolt from 'jolt-physics'
 import { CARGO_CAP_FORK_POCKETS } from '../core/frame'
-import { clamp } from '../core/math'
 import { forkEntryProblem } from '../core/pallet'
 import { reportPartDiagnostic } from '../core/parts/partDiagnostics'
-import { arrayInstanceDeltas, composePartWorldInPlace, jointLimits, parseCopyGripName, posedInstanceInto, linkCollisionBox, POSE_STRIDE, qApply, qConjugate, qFromAxisAngle, qMul, resolvedGrabReach, resolvedGrabZone, resolvedGripTakes, rigLinkIndex, rigPoseBuffer, rigWorldPosesInto, shapeHalfExtents, withinTurn } from '../core/rig/rigPose'
+import { arrayInstanceDeltas, composePartWorldInPlace, measuredJointValue, parseCopyGripName, posedInstanceInto, linkCollisionBox, POSE_STRIDE, qApply, qConjugate, qFromAxisAngle, qMul, resolvedGrabReach, resolvedGrabZone, resolvedGripTakes, rigLinkIndex, rigPoseBuffer, rigWorldPosesInto, shapeHalfExtents, withinTurn } from '../core/rig/rigPose'
 import type { Quat, Vec3 } from '../core/rig/rigPose'
 import type { BodyHolds } from './bodyHolds'
 import type { CargoRegistry } from './cargoRegistry'
@@ -116,15 +115,15 @@ export class RigDriver {
       const poses = rig.poseBuf
       rigWorldPosesInto(poses, rig.geo, rig.rec.joints ?? {}, rig.rec.subPoses, rig.scale, rig.params, rig.inclineRad)
       // joint feedback: record the host-applied (clamped-to-limits) joint pose so the behavior reads it
-      // next tick via ctx.measured.joints (the closed-loop read half). Mirrors the clamp FK applies
-      // (rigPose.rigLocalPose); only joints the script commanded this tick update, the rest hold position.
+      // next tick via ctx.measured.joints (the closed-loop read half). Mirrors the clamp FK applies, and a joint that
+      // turns without end reads wrapped, as its servo does; only joints the script commanded this tick update, the
+      // rest hold position.
       if (rig.rec.joints) {
         const measured = (rig.rec.measuredJoints ??= {})
         for (const j of rig.geo.joints) {
           const cmd = rig.rec.joints[j.name]
           if (cmd !== undefined) {
-            const [lo, hi] = jointLimits(j, rig.params)
-            measured[j.name] = clamp(cmd, lo, hi)
+            measured[j.name] = measuredJointValue(j, cmd, rig.params)
           }
         }
       }

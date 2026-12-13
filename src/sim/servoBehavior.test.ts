@@ -110,14 +110,19 @@ definePart({ servos: ['x'], params: { len: { type: 'number', default: 1 } }, ste
     expect(out.joints.x).toBe(0)
   })
 
-  it('a wrapping servo spins without end at a velocity', () => {
-    const src = `definePart({ servos: ['r'], step(ctx) { const r = ctx.servos.r; if (!r.powered) { r.power(true); r.moveVelocity(Math.PI) } } })`
+  it('a wrapping servo spins without end at a velocity: it poses its joint at its travel, and reads wrapped', () => {
+    const src = `definePart({ servos: ['r'], step(ctx) { const r = ctx.servos.r; if (!r.powered) { r.power(true); r.moveVelocity(Math.PI) } ctx.display('at', r.position) } })`
     const h = create(src, '{}', rigJointsJson(manifest([spin]).geometry))
-    let last = 0
-    for (let i = 0; i < 600; i++) last = stepDirect(h, {}, DT)!.joints.r!
+    let out = stepDirect(h, {}, DT)!
+    for (let i = 0; i < 600; i++) out = stepDirect(h, {}, DT)!
     destroy(h)
-    expect(last).toBeGreaterThanOrEqual(0)
-    expect(last).toBeLessThan(2 * Math.PI)
+    // the joint's value is the travel, so a joint geared to it turns on through each turn (rigPose heldValue)
+    expect(out.joints.r!).toBeGreaterThan(4 * Math.PI)
+    // the position the behavior reads is wrapped into one turn, the same angle
+    const at = out.displays.at as number
+    expect(at).toBeGreaterThanOrEqual(0)
+    expect(at).toBeLessThan(2 * Math.PI)
+    expect(Math.abs(Math.sin(at) - Math.sin(out.joints.r!))).toBeLessThan(0.1) // read a step before the pose
   })
 
   it('a bad argument is refused, never handed to the kernel as something else', () => {

@@ -1156,11 +1156,13 @@ export function stepDirect(handle: number, input: BehaviorInput, dt: number): Be
       // and one whose state is not what the part last read is read again, so the tags written from it are current
       if (!m.mag.settled || m.mag.takeChange()) inst.again.v = true
     }
-    // the servos run after the tick's commands, so a command takes effect this tick, and each poses its joint
+    // the servos run after the tick's commands, so a command takes effect this tick, and each poses its joint. A
+    // wrapping servo poses its joint at its travel, never wrapped, so a joint geared to it turns on through each turn
+    // (rigPose heldValue); its `position` and ctx.measured.joints read the wrapped value
     for (const [name, ax] of inst.servos) {
       stepAxis(ax, dt)
       const posed = inst.out
-      ;(posed.joints === NO_OUT ? (posed.joints = {}) : posed.joints)[name] = axisPosition(ax)
+      ;(posed.joints === NO_OUT ? (posed.joints = {}) : posed.joints)[name] = ax.x
     }
     if (timed) {
       perf.tagsMs += t1 - t0

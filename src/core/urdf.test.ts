@@ -293,7 +293,7 @@ describe('urdfToRig', () => {
     right({ f1: 1 }).forEach((v, i) => expect(v).toBeCloseTo(at(0.03)[i]!, 12))
   })
 
-  it('validates a mimic joint: another joint of the rig, one that follows none', () => {
+  it('validates a mimic joint: another joint of the rig, down a chain that ends at one that follows none', () => {
     const pkg = (mimics: Record<string, unknown>) =>
       validatePartPackage({
         format: 7,
@@ -310,7 +310,12 @@ describe('urdfToRig', () => {
     expect(pkg({ b: { joint: 'ja', multiplier: -1 } })).toEqual([])
     expect(pkg({ b: { joint: 'nope' } })).toEqual([expect.stringMatching(/must name another joint/)])
     expect(pkg({ b: { joint: 'jb' } })).toEqual([expect.stringMatching(/must name another joint/)])
-    expect(pkg({ b: { joint: 'ja' }, c: { joint: 'jb' } })).toEqual([expect.stringMatching(/follows a joint itself/)])
+    expect(pkg({ b: { joint: 'ja' }, c: { joint: 'jb' } })).toEqual([]) // c follows b, which follows a
+    expect(pkg({ a: { joint: 'jc' }, b: { joint: 'ja' }, c: { joint: 'jb' } })).toEqual([
+      expect.stringMatching(/"ja" -> "jc" -> "jb" -> "ja" go round in a loop/),
+      expect.stringMatching(/go round in a loop/),
+      expect.stringMatching(/go round in a loop/),
+    ])
   })
 
   it('takes a hand for a hand when no link is named as the tool frame', () => {

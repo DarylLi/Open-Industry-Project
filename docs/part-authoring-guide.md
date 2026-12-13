@@ -606,8 +606,13 @@ A rig is a flat list of links, each `{ name, parent?, shape, offset, rotation?|q
 - `mimic: { joint, multiplier?, offset? }` on a joint that follows another: the host poses it at the leader's
   value × `multiplier` (default 1) + `offset` (default 0), held to its own limits, everywhere the leader is posed.
   A gripper's second finger is the usual case: the behavior commands only the leader, and `ctx.setJoint` on the
-  follower changes nothing. The leader must be another joint of the rig that follows none. The gizmo and the PLC
-  panel leave a follower out.
+  follower changes nothing. The leader may follow another in turn (a sorter's wheels following wheel 1, which
+  follows the drive), as long as the chain ends at a joint that follows none. The gizmo and the PLC panel leave a
+  follower out. A follower may gear to a servo that turns without end (`modulo`): a pinion on a rotor, a film roll on
+  a wrapper's arm. A revolute follower of one whose limits cover a turn turns on at the ratio through every turn, not
+  held to them. A prismatic one, and a revolute one limited to less than a turn, runs from its `min` to its `max` and
+  starts again at `min`, its limits one pitch of what it moves: the slats of a slat conveyor, a helix of slats turned
+  by one slat.
 - `rest: { param, scale?, add? }` on a joint the behavior slews to one param's value and holds, in the joint's
   native unit (the turntable's `{ param: 'deckAngleDeg', scale: π/180 }`). The host can then mirror the
   settled pose (the pilot's surface-carry direction on a held deck) without running the behavior.
@@ -2105,7 +2110,8 @@ definePart({
   [motion-control.md](motion-control.md).
 - Units are the joint's own: metres, or radians for a revolute joint.
 - A revolute servo with `"modulo": 6.283185307179586` turns without end (a rotary table, a spindle), its position
-  wrapping; its `min` / `max` must cover 0 to the modulo.
+  wrapping; its `min` / `max` must cover 0 to the modulo. A joint that follows it by `mimic` turns with it at any
+  ratio, through every turn, so a gear train needs one servo.
 
 ### Robots: let the host run the controller
 

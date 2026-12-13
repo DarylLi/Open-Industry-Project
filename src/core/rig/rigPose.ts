@@ -225,12 +225,42 @@ export function legFrameDepth(shape: Pick<RigLegShape, 'frameDepth' | 'frameDept
   return r ?? shape.frameDepth
 }
 
+/** A revolute servo that wraps (`servo.modulo`): it turns without end, and its own min / max do not hold it. Its
+ *  joint value is its travel, never wrapped, so a joint following it at any ratio turns on smoothly. */
+export function jointTurnsWithoutEnd(joint: RigJoint): boolean {
+  return joint.type === 'revolute' && typeof joint.servo?.modulo === 'number' && joint.servo.modulo > 0
+}
+
+/** What `ctx.measured.joints` reports for a joint the behavior commanded with `value`: the value held to the joint's
+ *  limits, or for a joint that turns without end its position wrapped into [0, modulo), as its servo reports it. */
+export function measuredJointValue(joint: RigJoint, value: number, params?: RigParams): number {
+  if (jointTurnsWithoutEnd(joint)) return fposmod(value, joint.servo!.modulo!)
+  const [lo, hi] = jointLimits(joint, params)
+  return clamp(value, lo, hi)
+}
+
+/** A joint's own pose rule, given the value it is posed at: a joint that turns without end takes it as it is, a
+ *  joint geared to one that does not turn with it (a prismatic joint, or a revolute one limited to less than a turn)
+ *  runs from its min to its max and starts again at min, and any other joint is held to its limits. `t` says which joints follow an endless leader. */
+function heldValue(t: RigTables, joint: RigJoint, value: number, params: RigParams | undefined): number {
+  if (t.endless !== null) {
+    const e = t.endless.get(joint)
+    if (e === 'turns') return value
+    if (e === 'slides') {
+      const [lo, hi] = jointLimits(joint, params)
+      return hi > lo ? lo + fposmod(value - lo, hi - lo) : lo
+    }
+  }
+  const [lo, hi] = jointLimits(joint, params)
+  return clamp(value, lo, hi)
+}
+
 export function rigLocalPose(link: RigLink, joint: RigJoint | undefined, value: number, params?: RigParams): LinkPose {
   const restQuat = restQuatOf(link, params)
   const restPos = link.offset
   if (!joint) return { pos: restPos, quat: restQuat }
   const [lo, hi] = jointLimits(joint, params)
-  const v = clamp(value, lo, hi)
+  const v = jointTurnsWithoutEnd(joint) ? value : clamp(value, lo, hi)
   if (joint.type === 'revolute') {
     return { pos: restPos, quat: qMul(restQuat, qFromAxisAngle(joint.axis, v)) }
   }
@@ -293,12 +323,17 @@ interface RigTables {
   mapScratch: Float64Array | null
   /** each `mimic` joint's leader, by the follower's name; null ⇒ the rig has none */
   leaders: Map<string, RigGeometry['joints'][number]> | null
+  /** the joints that turn without end (`turns`: a wrapping servo, or a revolute joint geared to one whose limits
+   *  cover a turn) and the other joints geared to one (`slides`: a prismatic joint, or a revolute one whose limits
+   *  span less than a turn, wrapping within their limits); null ⇒ the rig has none */
+  endless: Map<RigJoint, 'turns' | 'slides'> | null
 }
 const rigTableCache = new WeakMap<RigGeometry, RigTables>()
 
 /**
- * The value a joint is posed at, before its own limits: its command in `values`, or for a `mimic` joint its leader's
- * value (clamped to the leader's limits, as the leader is posed) × multiplier + offset. Absent is rest (0).
+ * The value a joint is posed at, before its own pose rule: its command in `values`, or for a `mimic` joint its leader's
+ * value (as the leader is posed: held to its limits, or as it is for one that turns without end) × multiplier + offset.
+ * A leader that follows another resolves the same way, down the chain. Absent is rest (0).
  */
 export function jointValue(joint: RigGeometry['joints'][number], values: Record<string, number>, geo: RigGeometry, params?: RigParams): number {
   return valueIn(rigTables(geo), joint, values, params)
@@ -307,8 +342,8 @@ export function jointValue(joint: RigGeometry['joints'][number], values: Record<
 function valueIn(t: RigTables, joint: RigGeometry['joints'][number], values: Record<string, number>, params: RigParams | undefined): number {
   const leader = joint.mimic ? t.leaders?.get(joint.name) : undefined
   if (!leader) return values[joint.name] ?? 0
-  const [lo, hi] = jointLimits(leader, params)
-  return clamp(values[leader.name] ?? 0, lo, hi) * (joint.mimic!.multiplier ?? 1) + (joint.mimic!.offset ?? 0)
+  // the leaders map holds no loop (leadersOf), so the chain ends at a joint that follows none
+  return heldValue(t, leader, valueIn(t, leader, values, params), params) * (joint.mimic!.multiplier ?? 1) + (joint.mimic!.offset ?? 0)
 }
 function rigTables(geo: RigGeometry): RigTables {
   const hit = rigTableCache.get(geo)
@@ -409,23 +444,61 @@ function rigTables(geo: RigGeometry): RigTables {
     legs: legCount > 0 ? legs : null,
     aimScratch: null,
     mapScratch: null,
-    leaders: leadersOf(geo.joints),
+    leaders: null,
+    endless: null,
   }
+  built.leaders = leadersOf(geo.joints)
+  built.endless = endlessOf(geo.joints, built.leaders)
   rigTableCache.set(geo, built)
   return built
 }
 
-/** Each mimic joint's leader. A leader that is itself a mimic, or missing, is left out (validation refuses both), so
- *  that follower poses from its own command. */
+/** Each mimic joint's leader, which may follow another in turn. A follower whose leader is missing, or whose chain
+ *  comes back round to itself, is left out (validation refuses both), so that follower poses from its own command. */
 function leadersOf(joints: RigGeometry['joints']): Map<string, RigGeometry['joints'][number]> | null {
   if (!joints.some((j) => j.mimic)) return null
   const byName = new Map(joints.map((j) => [j.name, j]))
   const out = new Map<string, RigGeometry['joints'][number]>()
   for (const j of joints) {
     const leader = j.mimic ? byName.get(j.mimic.joint) : undefined
-    if (leader && leader !== j && !leader.mimic) out.set(j.name, leader)
+    if (leader && !loops(j, byName)) out.set(j.name, leader)
   }
   return out
+}
+
+/** Whether following `j`'s leaders ever comes back to a joint already passed (a loop, `j` following itself included). */
+function loops(j: RigJoint, byName: ReadonlyMap<string, RigJoint>): boolean {
+  const seen = new Set<RigJoint>([j])
+  for (let at = j.mimic ? byName.get(j.mimic.joint) : undefined; at; at = at.mimic ? byName.get(at.mimic.joint) : undefined) {
+    if (seen.has(at)) return true
+    seen.add(at)
+  }
+  return false
+}
+
+/** Which joints turn without end or slide geared to one ({@link RigTables.endless}), or null when none does. */
+function endlessOf(joints: RigGeometry['joints'], leaders: RigTables['leaders']): RigTables['endless'] {
+  const turns = (j: RigJoint): boolean => {
+    if (jointTurnsWithoutEnd(j)) return true
+    const leader = leaders?.get(j.name)
+    return j.type === 'revolute' && !!leader && !turnsAPitch(j) && turns(leader)
+  }
+  let out: RigTables['endless'] = null
+  for (const j of joints) {
+    if (turns(j)) (out ??= new Map()).set(j, 'turns')
+    else {
+      const leader = leaders?.get(j.name)
+      if (leader && turns(leader) && (j.type === 'prismatic' || turnsAPitch(j))) (out ??= new Map()).set(j, 'slides')
+    }
+  }
+  return out
+}
+
+/** A revolute joint whose limits span less than a turn: geared to a joint that turns without end, it is one pitch of
+ *  a repeating part (a helix of slats turned by one slat), so it runs from its min to its max and starts again at
+ *  min. With limits of a turn or more it turns on with its leader. */
+export function turnsAPitch(j: Pick<RigJoint, 'type' | 'min' | 'max'>): boolean {
+  return j.type === 'revolute' && j.max > j.min && j.max - j.min < 2 * Math.PI - 1e-9
 }
 
 // ─── Flat pose composition ────────────────────────────────────────────────────────────────────────
@@ -589,9 +662,13 @@ function writeLocalPose(t: RigTables, i: number, values: Record<string, number>,
     const joint = t.jointOf[i]
     if (joint) {
       const axis = joint.axis
-      const [lo, hi] = jointLimits(joint, params)
       // the per-step FK path: a joint that follows none reads its own value with no call
-      const v = clamp(joint.mimic ? valueIn(t, joint, values, params) : (values[joint.name] ?? 0), lo, hi)
+      const raw = joint.mimic ? valueIn(t, joint, values, params) : (values[joint.name] ?? 0)
+      let v: number
+      if (t.endless === null) {
+        const [lo, hi] = jointLimits(joint, params)
+        v = clamp(raw, lo, hi)
+      } else v = heldValue(t, joint, raw, params)
       if (joint.type === 'revolute') {
         const len = Math.hypot(axis[0], axis[1], axis[2]) || 1
         const h = v / 2

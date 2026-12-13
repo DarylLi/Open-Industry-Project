@@ -4,6 +4,7 @@ import type { Finish } from './partApi'
 import { RETIRED_SHAPE_KINDS } from './partUpgrade'
 import type { PackageProblem, Vec3Tuple, Vec4Tuple } from './partPackage'
 import { CAMERA_FAR_MAX, CAMERA_LIMITS, CAMERA_NEAR, CAMERA_PARAMS } from './partCamera'
+import { turnsAPitch } from '../rig/rigPose'
 
 export function isFiniteNum(v: unknown): v is number {
   return typeof v === 'number' && Number.isFinite(v)
@@ -549,7 +550,7 @@ export function validateRig(g: { links?: unknown; joints?: unknown; posable?: un
         if (s.modulo !== undefined) {
           if (!positive(s.modulo)) add(`${at}.servo.modulo`, 'servo.modulo must be a positive number')
           else if (j?.type !== 'revolute') add(`${at}.servo.modulo`, 'only a revolute joint can wrap (servo.modulo)')
-          // the wrapped position falls in [0, modulo), and every pose is clamped to the joint's limits
+          // the position it reports falls in [0, modulo), inside the limits a joint is shown with
           else if (isFiniteNum(j?.min) && isFiniteNum(j?.max) && (j.min > 0 || j.max < (s.modulo as number))) add(`${at}.servo.modulo`, 'a wrapping servo\'s joint min / max must cover 0 to modulo')
         }
       }
@@ -557,11 +558,35 @@ export function validateRig(g: { links?: unknown; joints?: unknown; posable?: un
       if ((j as { mimic?: unknown }).mimic !== undefined) add(`${at}.servo`, 'a mimic joint cannot be a servo: it follows its leader and takes no commands')
     }
   })
-  // a follower names another joint of the rig, one that follows none (no chains, so the pose needs one lookup)
-  const byName = new Map<string, { mimic?: unknown }>()
+  // a follower names another joint of the rig, which may follow another in turn, as long as the chain ends at a joint
+  // that follows none
+  type JointLike = { name?: unknown; type?: unknown; servo?: { modulo?: unknown }; mimic?: unknown }
+  const byName = new Map<string, JointLike>()
   for (const raw of joints) {
     const j = raw as { name?: unknown; mimic?: unknown }
     if (typeof j?.name === 'string') byName.set(j.name, j)
+  }
+  const leaderOf = (j: JointLike | undefined): JointLike | undefined => {
+    const m = j?.mimic as { joint?: unknown } | null | undefined
+    return typeof m?.joint === 'string' ? byName.get(m.joint) : undefined
+  }
+  // the chain from a joint up its leaders, stopping at the first joint seen twice (a loop) or one that follows none
+  const chainOf = (j: JointLike): { chain: JointLike[]; loops: boolean } => {
+    const chain = [j]
+    for (let at = leaderOf(j); at; at = leaderOf(at)) {
+      if (chain.includes(at)) return { chain: [...chain, at], loops: true }
+      chain.push(at)
+    }
+    return { chain, loops: false }
+  }
+  // turns without end: a revolute wrapping servo, or a revolute joint geared to one (rigPose jointTurnsWithoutEnd)
+  const turnsFree = (j: JointLike | undefined, depth = 0): boolean => {
+    if (!j || j.type !== 'revolute' || depth > joints.length) return false
+    if (isFiniteNum(j.servo?.modulo) && (j.servo!.modulo as number) > 0) return true
+    // a follower limited to less than a turn wraps within its limits (rigPose.ts turnsAPitch): it does not turn on
+    const lim = j as { min?: unknown; max?: unknown }
+    if (isFiniteNum(lim.min) && isFiniteNum(lim.max) && turnsAPitch({ type: 'revolute', min: lim.min, max: lim.max })) return false
+    return turnsFree(leaderOf(j), depth + 1)
   }
   joints.forEach((raw, i) => {
     const j = raw as { name?: unknown; mimic?: unknown }
@@ -575,8 +600,19 @@ export function validateRig(g: { links?: unknown; joints?: unknown; posable?: un
     if (m.multiplier !== undefined && !isFiniteNum(m.multiplier)) add(`${at}.multiplier`, 'mimic.multiplier must be a finite number')
     if (m.offset !== undefined && !isFiniteNum(m.offset)) add(`${at}.offset`, 'mimic.offset must be a finite number')
     const leader = byName.get(m.joint)
-    if (!leader || m.joint === j.name) add(`${at}.joint`, `mimic.joint must name another joint of this rig (got ${JSON.stringify(m.joint)})`)
-    else if (leader.mimic !== undefined) add(`${at}.joint`, `mimic.joint names "${m.joint}", which follows a joint itself: name the joint it follows`)
+    if (!leader || m.joint === j.name) {
+      add(`${at}.joint`, `mimic.joint must name another joint of this rig (got ${JSON.stringify(m.joint)})`)
+      return
+    }
+    const { chain, loops } = chainOf(j)
+    if (loops) {
+      add(`${at}.joint`, `the followers ${chain.map((x) => `"${String(x.name)}"`).join(' -> ')} go round in a loop: one of them must follow a joint that follows none`)
+      return
+    }
+    // a prismatic joint geared to one that turns without end slides from its min to its max and starts again at min
+    const self = j as { type?: unknown; min?: unknown; max?: unknown }
+    if (self.type === 'prismatic' && turnsFree(leader) && isFiniteNum(self.min) && isFiniteNum(self.max) && !(self.max > self.min))
+      add(`${at}.joint`, `"${String(j.name)}" slides geared to "${m.joint}", which turns without end, so it runs from its min to its max and starts again at min: give it a max above its min (one pitch of what it moves)`)
   })
   const tool = (g as { tool?: unknown }).tool
   if (tool !== undefined && (typeof tool !== 'string' || !names.has(tool))) add('geometry.tool', `tool must name a link of this rig (got ${JSON.stringify(tool)})`)
