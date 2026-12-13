@@ -9,6 +9,11 @@ Scene conventions the tools assume (rotationY direction, +X downstream, left = -
 Every one of them reads `--name=value` as `--name value`, which is how PowerShell passes a value that starts with a
 minus (`--at=-3.6,0.8,0`), and stops with its usage line on a flag it does not know.
 
+A tool that builds parts runs their code in the part sandbox, as the app does, so a project or part from someone else
+can be checked without trusting it ([part-sandbox.md](part-sandbox.md)). A new tool that builds parts calls
+`lockDownForParts(vite)` (`scripts/lib/cliLockdown.mjs`) right after it creates its vite server. Without it, building
+a part throws.
+
 ## Parts
 
 - **`npm run catalog`** - every part: footprint / origin / conveyor ends / zones / beams at default params, PLC

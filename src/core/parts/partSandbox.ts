@@ -11,3 +11,21 @@ export const NO_SANDBOX = 'the part sandbox could not start in this worker, so n
 export function partSandboxActive(): boolean {
   return Object.isFrozen(Array.prototype) && typeof (globalThis as { Compartment?: unknown }).Compartment === 'function'
 }
+
+let unconfinedInNode = false
+
+/** Let part code compile unsandboxed in Node, or not. Only the `unit-unlocked` test project allows it
+ *  (core/unlocked.testSetup.ts), for specs of a host without the sandbox. */
+export function allowUnconfinedPartsInNode(allow = true): void {
+  unconfinedInNode = allow
+}
+
+/** Why part code may not compile unsandboxed here, or null when it may. A browser whose lockdown failed may still run
+ *  it, since the page's own sandbox holds it and no shared project opens there. Node has no such sandbox: unconfined
+ *  part code there reaches the file system, the network and child processes, so a CLI locks the realm down first
+ *  (scripts/lib/cliLockdown.mjs). */
+export function unconfinedRefusal(): string | null {
+  const node = (globalThis as { process?: { versions?: { node?: unknown } } }).process?.versions?.node
+  if (typeof node !== 'string' || unconfinedInNode) return null
+  return 'part code may not run unsandboxed in Node: lock the realm down before building a part (scripts/lib/cliLockdown.mjs)'
+}

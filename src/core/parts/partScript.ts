@@ -21,7 +21,7 @@
 import { checkDeterminism, declaredNamesOf, formatDeterminismViolations } from '../determinism'
 import { instrumentLoops, LOOP_BUDGET, LOOP_GUARD } from '../loopGuard'
 import type { ParamSchema, ParamValue, PartDefinition } from './partApi'
-import { partSandboxActive } from './partSandbox'
+import { partSandboxActive, unconfinedRefusal } from './partSandbox'
 
 /** A parsed part script: `factory` re-runs the script top level (fresh closures per call); `error`
  *  explains a null factory (determinism violation / syntax error). */
@@ -238,7 +238,8 @@ function compileSandboxed(params: readonly string[], body: string): (...args: un
   return outer(...BOUND_GLOBALS.map((n) => (COMPARTMENT_BOUND.has(n) ? compartment.globalThis : (globalThis as Record<string, unknown>))[n]))
 }
 
-/** the compile every host uses: sandboxed once the realm is locked down, else the plain Function constructor */
+/** the compile every host uses: sandboxed once the realm is locked down, else the plain Function constructor (a
+ *  browser whose lockdown failed, or the `unit-unlocked` specs; compilePartScript refuses it in Node otherwise) */
 function compileFactory(params: readonly string[], body: string): (...args: unknown[]) => void {
   return partSandboxActive() ? compileSandboxed(params, body) : (new Function(...params, body) as (...args: unknown[]) => void)
 }
@@ -258,6 +259,11 @@ const compiled = new Map<string, CompiledPartScript>()
  * script closes over stays isolated per instance (two placed parts never share a `let counter`).
  */
 export function compilePartScript(source: string): CompiledPartScript {
+  // thrown, not cached as the part's error: a host that forgot to lock down must fail, not report a broken part
+  if (!partSandboxActive()) {
+    const refused = unconfinedRefusal()
+    if (refused) throw new Error(refused)
+  }
   const hit = compiled.get(source)
   if (hit) {
     compiled.delete(source)

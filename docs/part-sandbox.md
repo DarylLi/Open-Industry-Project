@@ -9,6 +9,7 @@ that way.
 | Layer | Where | What it stops |
 |---|---|---|
 | **No sandbox, no room** | `src/editor/main.tsx` `openWithoutSandbox`, `bootRoom`; `NO_SANDBOX` in `src/sim/worker.ts` and `projectTests.worker.ts` | A room's code running anywhere the sandbox could not start. |
+| **No sandbox in Node, no part code** | `partSandbox.ts` `unconfinedRefusal`, checked by `compilePartScript`; `scripts/lib/cliLockdown.mjs` | A CLI building a part from someone else in a process that has the file system, the network and child processes. |
 | **SES lockdown** | `src/core/realmLockdown.ts`, run by `src/core/lockdownBoot.ts`, which `src/editor/main.tsx` and `src/sim/worker.ts` import first (on a dev server only, the page skips it when localStorage has `oip-web/no-lockdown`; the worker always locks down) | Tampering with the intrinsics the app relies on, and every path from a handed-in function back to the host (`fn.constructor('return this')`). |
 | **Compartment** | `src/core/parts/partScript.ts` `compileSandboxed` | Part code seeing anything but the language's own globals: no `window`, storage, network, DOM, workers or app objects. |
 | **The boundary** | `resolvePartParams`, `src/core/hostCopy.ts`, the `ctx` setters in `src/sim/embeddedBehavior.ts` | A part corrupting host data it is handed, or handing back data that changes after it was checked. |
@@ -30,8 +31,11 @@ Every host compiles through `compilePartScript` (`partScript.ts`). When the real
 
 The common globals are bound as parameters because a Compartment resolves every other free name through a scope
 proxy, which costs ~15-20x per lookup. Measured with the bindings: `step()` 1.9 µs per call against 2.2 µs
-unsandboxed, and `geometry()` about 1.1x on average. Hosts that never lock down (the CLIs, the `unit-unlocked`
-test project) compile with `new Function`.
+unsandboxed, and `geometry()` about 1.1x on average. Only two hosts compile with `new Function`: a browser whose
+lockdown failed (below), and the `unit-unlocked` test project, whose setup allows it
+(`src/core/unlocked.testSetup.ts`). Anywhere else in Node, `compilePartScript` throws instead. Each CLI that builds
+parts calls `lockDownForParts(vite)` (`scripts/lib/cliLockdown.mjs`) right after it creates its vite server, so
+its parts run in a Compartment as the app's do. Vite still loads modules after that.
 
 ## The lockdown options
 
@@ -64,7 +68,8 @@ These apply to every module, because the whole page and the sim worker run locke
   timers run in the `unit-unlocked` project automatically (`vite.config.ts`), as do specs marked
   `@unlocked-realm`.
 - Lockdown failing (an unsupported browser) is survivable: `partSandboxActive()` is false, part code compiles
-  unsandboxed, and no shared project opens.
+  unsandboxed, and no shared project opens. A browser page has no file system to reach. Node does, so lockdown
+  failing in a CLI ends the command.
 
 ## What part code is handed, and what comes back
 
@@ -156,6 +161,8 @@ the owner's project keeps its own definition of it, and is not written while it 
 
 - `src/editor/partSandbox.test.ts`: escapes blocked, no host globals, intrinsics frozen, determinism and the loop
   budget intact, every built-in part still builds.
+- `src/core/parts/partSandboxNode.test.ts`: Node refuses unsandboxed part code, and a part that writes a file
+  through Node's `fs` is stopped when `check-part` runs it.
 - `src/editor/roomParts.test.ts`: what a room hands over as a part, and what is written back of it.
 - `e2e/verify-collab-code-trust.mjs`: a stranger's part runs and does not get out, and no room opens without the sandbox.
 - `apps/desktop/folderGrants.test.cjs` and `endpointConsent.test.cjs`.

@@ -370,7 +370,14 @@ export default defineConfig({
         extends: true,
         test: { name: 'unit', include: ['src/**/*.test.ts'], exclude: UNLOCKED_SPECS, setupFiles: ['src/core/lockdown.testSetup.ts'] },
       },
-      { extends: true, test: { name: 'unit-unlocked', include: UNLOCKED_SPECS.length ? UNLOCKED_SPECS : ['src/__none__.test.ts'] } },
+      {
+        extends: true,
+        test: {
+          name: 'unit-unlocked',
+          include: UNLOCKED_SPECS.length ? UNLOCKED_SPECS : ['src/__none__.test.ts'],
+          setupFiles: ['src/core/unlocked.testSetup.ts'],
+        },
+      },
     ],
   },
 })
