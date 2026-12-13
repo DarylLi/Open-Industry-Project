@@ -144,12 +144,13 @@ await lockDownForParts(vite)
 let code = 1
 try {
   const { registerPackage, getPackage } = await vite.ssrLoadModule('/src/core/parts/partRegistry.ts')
-  const { partFootprint, isConveyorLike, toWorldXZ, toLocalXZ } = await vite.ssrLoadModule('/src/core/parts/partGeometry.ts')
+  const { partFootprint, isConveyorLike, surfaceBelowParam, toWorldXZ, toLocalXZ } = await vite.ssrLoadModule('/src/core/parts/partGeometry.ts')
   const { createSdkPart } = await vite.ssrLoadModule('/src/core/scene/scene.ts')
   const { findSnap } = await vite.ssrLoadModule('/src/core/snap/snapFeatures.ts')
   const { joinPort } = await vite.ssrLoadModule('/src/core/snap/snapConveyor.ts')
   const { partPortsOf } = await vite.ssrLoadModule('/src/core/parts/partPorts.ts')
   const { commitSnap } = await vite.ssrLoadModule('/src/core/snap/snapCommit.ts')
+  const { carryStand, standOnFloor } = await vite.ssrLoadModule('/src/core/parts/partStand.ts')
   const { subtreeIds } = await vite.ssrLoadModule('/src/core/scene/hierarchy.ts')
   const { computeStructureConnections } = await vite.ssrLoadModule('/src/core/structureConnections.ts')
   const { deriveGuardOpenings } = await vite.ssrLoadModule('/src/core/guards/guardOpenings.ts')
@@ -261,11 +262,20 @@ try {
     return `${stem}-${n}`
   }
   const moverId = existing?.id ?? newIdArg ?? (projectArg ? freeId() : 'mover')
+  // a legged deck's legs follow it (core/parts/partStand.ts): moved, they stay on the surface they reached; new, they
+  // reach the floor. A stand --params gives is kept as given.
   let mover = existing
-    ? { ...existing, position: proposedPos, rotationY }
-    : createSdkPart(moverPkg, moverId, proposedPos, rotationY, { placed: true, units })
+    ? carryStand({ ...existing, position: proposedPos, rotationY }, proposedPos[1] - existing.position[1])
+    : standOnFloor(createSdkPart(moverPkg, moverId, proposedPos, rotationY, { placed: true, units }))
   const moverParamArgs = parseParams('--params')
   mover = applyParams(mover, moverParamArgs, '--params')
+  const standKey = surfaceBelowParam(mover)
+  const givenStand = standKey !== null && moverParamArgs !== null && standKey in moverParamArgs
+  // the committed mover's stand: as given, else on the floor for a new part, else carried by commitSnap
+  const settleStand = (parts) =>
+    !standKey || (existing && !givenStand)
+      ? parts
+      : parts.map((p) => (p.id !== mover.id ? p : givenStand ? { ...p, params: { ...p.params, [standKey]: mover.params[standKey] } } : standOnFloor(p)))
   const own = new Set(existing ? subtreeIds(sceneParts, [existing.id]) : [])
   const candidates = host ? [host] : sceneParts.filter((p) => !own.has(p.id))
   const snapDecl = moverPkg.snap ?? {}
@@ -330,7 +340,7 @@ try {
   if (c) {
     const pose = { position: c.pose.position.map(r6), rotationY: r6(c.pose.rotationY), ...tiltOf(c.pose, r6) }
     const base = existing ? sceneParts.map((p) => (p.id === mover.id ? mover : p)) : [...sceneParts, mover]
-    committed = commitSnap(base, mover.id, { ...c, pose })
+    committed = settleStand(commitSnap(base, mover.id, { ...c, pose }))
   }
 
   // What the connection DOES once committed: the same cross-part resolvers the app runs over the scene, on the
@@ -375,11 +385,13 @@ try {
     // the params --params set (what changed on the full part), then the snap's commit over the file's own parts
     if (moverParamArgs) {
       const before = existing ?? createSdkPart(moverPkg, mover.id, proposedPos, rotationY, { placed: true, units })
-      for (const [k, v] of Object.entries(mover.params)) if (JSON.stringify(v) !== JSON.stringify(before.params[k])) rawMover.params = { ...rawMover.params, [k]: v }
+      for (const [k, v] of Object.entries(mover.params)) if (k !== standKey && JSON.stringify(v) !== JSON.stringify(before.params[k])) rawMover.params = { ...rawMover.params, [k]: v }
     }
     const round = (o) => (o ? Object.fromEntries(Object.entries(o).map(([k, v]) => [k, typeof v === 'number' ? r6(v) : v])) : o)
     const pose = { position: c.pose.position.map(r6), rotationY: r6(c.pose.rotationY), ...tiltOf(c.pose, r6) }
-    lib.scene.parts = [...commitSnap(raw, mover.id, { ...c, pose, paramOverrides: round(c.paramOverrides), targetParamOverrides: round(c.targetParamOverrides) })]
+    lib.scene.parts = settleStand([...commitSnap(raw, mover.id, { ...c, pose, paramOverrides: round(c.paramOverrides), targetParamOverrides: round(c.targetParamOverrides) })]).map((p) =>
+      p.id === mover.id && standKey && typeof p.params?.[standKey] === 'number' ? { ...p, params: { ...p.params, [standKey]: r6(p.params[standKey]) } } : p,
+    )
     lib.save()
     await lib.writeGuide()
     wrote = { project: projectArg, id: mover.id, added: !existing }

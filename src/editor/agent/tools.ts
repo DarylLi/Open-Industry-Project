@@ -23,6 +23,7 @@ import { lineGraph } from '../../core/flow/lineGraph'
 import { partLocalPorts } from '../../core/parts/partPorts'
 import { productProblem } from '../../core/parts/productCheck'
 import { commitSnap, snapAttaches } from '../../core/snap/snapCommit'
+import { carryStand, standOnFloor } from '../../core/parts/partStand'
 import { getPackage } from '../../core/parts/partRegistry'
 import { partDisplayNames } from '../../core/parts/partDisplayName'
 import { createSdkPart, defaultBuilding, nextId } from '../../core/scene/scene'
@@ -376,13 +377,8 @@ const addPart: AgentTool = {
     const params = checkedParams(pkg, optObj(args, 'params') ?? {})
     const parent = optStr(args, 'parent')
     if (parent !== undefined) findPart(scene, parent)
-    const part = createSdkPart(pkg, nextId(scene, 'part'), position, optNum(args, 'rotationY') ?? 0, { placed: true, units: scene.units })
-    // a `rest: 'surfaceBelow'` stand is resolved from the drop in the viewport; here the floor is below, so the
-    // stand reaches it from the height the part was given, floored at the
-    // 0.1 every other rest path keeps (controller/drag.ts, snapRest.ts)
-    for (const [key, spec] of Object.entries(pkg.params ?? {})) {
-      if (spec.rest === 'surfaceBelow' && !(key in params) && position[1] > 0) part.params[key] = Math.max(0.1, position[1])
-    }
+    // a legged deck's stand reaches the floor from the height the part was given (core/parts/partStand.ts)
+    const part = standOnFloor(createSdkPart(pkg, nextId(scene, 'part'), position, optNum(args, 'rotationY') ?? 0, { placed: true, units: scene.units }), params)
     Object.assign(part.params, params)
     const name = optStr(args, 'name')?.trim()
     const rx = optNum(args, 'rotationX')
@@ -448,7 +444,7 @@ const updatePart: AgentTool = {
     const typed = optStr(args, 'name')?.trim()
     const name = typed === undefined || typed === (part.name ?? '') ? undefined : typed === '' ? '' : uniqueSiblingName(scene.parts, part.parent, typed, part.id)
     if (position || rotationY !== undefined || rotationX !== undefined || rotationZ !== undefined || params || name !== undefined) {
-      const next = {
+      let next = {
         ...part,
         ...(position ? { position } : {}),
         ...(rotationY !== undefined ? { rotationY } : {}),
@@ -458,6 +454,8 @@ const updatePart: AgentTool = {
         ...(name ? { name } : {}),
       } as PartInstance
       if (name === '') delete next.name
+      // a legged deck moved keeps its legs on the surface they reached (core/parts/partStand.ts)
+      if (position) next = carryStand(next, position[1] - part.position[1], params)
       if (next.rotationX === 0) delete next.rotationX
       if (next.rotationZ === 0) delete next.rotationZ
       // one call, one step: the rename rides the same commit, so the step is the agent's and undo takes it whole

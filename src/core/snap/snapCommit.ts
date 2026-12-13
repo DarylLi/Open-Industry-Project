@@ -2,7 +2,8 @@
 // withSnapOverrides), the agent door's snap_part and the headless `npm run snap-part --write` all apply a
 // findSnap candidate through this, so the three cannot drift.
 //
-// A committed snap writes four things and only these: the mover's pose (with its tilt, when the snap sets one), the params the snap fits on the mover
+// A committed snap writes four things and only these: the mover's pose (with its tilt, when the snap sets one, and a
+// legged deck's stand carried with its height), the params the snap fits on the mover
 // (`paramOverrides`, e.g. an eye's range across the belt), the params it fits on the host
 // (`targetParamOverrides`, e.g. a barrier's corner-partner post), and, for an `attach` mount, the soft parent
 // (skipped where it would make a hierarchy cycle). Everything else a snap "does" (a guard opening where a conveyor
@@ -10,6 +11,7 @@
 // the seam resolvers each time it resolves (core/scene/sceneResolve.ts), so it is never written.
 
 import { wouldCreateCycle } from '../scene/hierarchy'
+import { carryStand } from '../parts/partStand'
 import type { SnapCandidate, SnapPose } from './snapFeatures'
 import type { PartInstance } from '../types'
 
@@ -52,7 +54,9 @@ export function commitSnap(parts: readonly PartInstance[], movingId: string, c: 
   return parts.map((p) => {
     if (p.id === movingId) {
       let next = p
-      if (pose) next = withSnapPose(next, c.pose)
+      // a legged deck keeps its legs on the surface they reached (partStand.ts). The editor's drop passes pose: false
+      // and re-rests from the drawn scene instead.
+      if (pose) next = carryStand(withSnapPose(next, c.pose), c.pose.position[1] - p.position[1], c.paramOverrides)
       if (c.paramOverrides) next = { ...next, params: { ...(next as { params?: object }).params, ...c.paramOverrides } } as PartInstance
       if (attach && next.parent !== c.targetId) next = { ...next, parent: c.targetId } as PartInstance
       return next

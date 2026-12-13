@@ -9,6 +9,7 @@ import { descendantIds } from '../scene/hierarchy'
 import { packageParamSpecs } from '../packageParams'
 import { parseParamArgs, withParamArgs, type ParamArgs } from './partParamArgs'
 import { getPackage } from './partRegistry'
+import { carryStand } from './partStand'
 import { createSdkPart } from '../scene/scene'
 import type { PartInstance, SdkPart, SdkPartParams } from '../types'
 
@@ -70,7 +71,9 @@ export function editPartPose(parts: readonly PartInstance[], id: string, edit: P
   const out = parts.map((p) => {
     if (p.id === id) {
       moved.push(p.id)
-      return { ...p, position: [to[0], to[1], to[2]], rotationY: edit.rotationY ?? p.rotationY } as PartInstance
+      // a legged deck keeps its legs on the surface they reached (partStand.ts). What it carries stands on it, so
+      // their stands stay as they are.
+      return carryStand({ ...p, position: [to[0], to[1], to[2]], rotationY: edit.rotationY ?? p.rotationY } as PartInstance, to[1] - from[1])
     }
     if (!carried.has(p.id)) return p
     // relative to the old origin, turned by the yaw change (local +X -> (cos, -sin), core/math.ts forwardXZ), then

@@ -201,7 +201,8 @@ Never hand-edit scene.json; these go through the same checks the editor does.
   - It writes the folder's `AGENTS.md` (the project's own guide: its tags, part extents and file formats) from what
     it saved, as `snap-part --write`, `edit-part`, `remove-part` and `duplicate-parts` do.
   - `--at x,z` rests the part on the floor there by the editor's drop rule (its underside on the floor, a legged deck
-    at its stand height), as does a placed part with no `--at`. `--at x,y,z` puts its origin exactly there.
+    at its stand height), as does a placed part with no `--at`. `--at x,y,z` puts its origin exactly there, and a
+    legged deck's stand (a belt's `standHeight`) is set so its legs reach the floor, unless `--params` gives it.
   - `--tilt p,r` pitches the part about its own X and rolls it about its own Z, in degrees, after the yaw (a photo
     eye aimed down is `--tilt 90,0`). The run builds a rig's beams, zones, bodies and decks at the tilt. Slope a
     conveyor with its own params: its joins, guards and flow are worked out level, and `check-layout` says so.
@@ -241,6 +242,8 @@ Never hand-edit scene.json; these go through the same checks the editor does.
     `--params` are the ones edit-part takes on it.
 - **`npm run edit-part -- <project-folder> <partId> [--params k=v,... | --params-file <file>] [--tag-prefix P] [--at x,y,z] [--rot deg] [--tilt p,r] [--name text] [--docks]`** -
   change a placed part through add-part's param checks, carrying its soft-parented subtree; prints old -> new.
+  `--at` raises or lowers a legged deck's stand with it, so its legs stay on the surface they reached, as
+  `snap-part --write` and the agent door's `update_part` and `snap_part` do.
   - On the building: `lengthSections`, `widthSections`, `heightSections`, `columnSpacing`, the wall `rules` as a JSON
     list (`rules=[{"wall":"dock_door","run":1,"gap":0,"count":3,"start":19,"doorCount":2,"trailer":true}]`; a bad
     field is refused, not clamped) and `openDoors`, the dock doors that start open (`openDoors=19:0,19:1`). A door

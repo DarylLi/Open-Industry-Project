@@ -39,7 +39,8 @@
 //                     its underside on the floor, a legged deck at its stand height). A placed part with no --at
 //                     rests on the floor at the origin.
 //   --at x,y,z        its ORIGIN exactly (`npm run catalog -- <id>` prints where that is: a belt's is its tail end),
-//                     in metres, y up
+//                     in metres, y up. A legged deck's legs reach the floor from there (its stand param, e.g. a
+//                     belt's standHeight, set to that height), unless --params gives the stand
 //   --rot <deg>       its yaw about +Y, in degrees
 //   --tilt p,r        its pitch about its own X and roll about its own Z, in degrees, applied after the yaw (a photo
 //                     eye aimed down is `--tilt 90,0`). The run senses and collides at the tilt. Slope a conveyor
@@ -170,6 +171,7 @@ try {
   const { tagPrefixArgs, tagPrefixKept } = await vite.ssrLoadModule('/src/core/parts/partDuplicate.ts')
   const { packageParamSpecs } = await vite.ssrLoadModule('/src/core/packageParams.ts')
   const { floorRestPose } = await vite.ssrLoadModule('/src/core/parts/partGeometry.ts')
+  const { standOnFloor } = await vite.ssrLoadModule('/src/core/parts/partStand.ts')
   // a new project has no parts of its own yet: a built-in id or a folder
   const resolveNew = async (arg) => {
     if (!isFolder(arg)) {
@@ -248,6 +250,7 @@ try {
       if (o.tilt[0] !== 0) part.rotationX = r6((o.tilt[0] * Math.PI) / 180)
       if (o.tilt[1] !== 0) part.rotationZ = r6((o.tilt[1] * Math.PI) / 180)
     }
+    let givenArgs = {}
     if (o.params !== undefined || o.tagPrefix !== undefined) {
       // applied to the FULL part (an extent such as a belt's length resolves through its other params), and the
       // scene keeps what changed
@@ -257,6 +260,7 @@ try {
         const given = o.params !== undefined ? parseParamArgs(o.params) : {}
         const prefixed = o.tagPrefix !== undefined ? tagPrefixArgs(base, o.tagPrefix) : {}
         const args = { ...prefixed, ...given }
+        givenArgs = given
         if (o.tagPrefix !== undefined) console.log(`  ${arg} --tag-prefix ${o.tagPrefix}: ${Object.keys(prefixed).filter((k) => !(k in given)).length} tag(s) renamed`)
         if (o.tagPrefix !== undefined) {
           // a prefix goes before a name, so a tag param with none is left empty: say which, so they are named in --params
@@ -286,6 +290,11 @@ try {
         fail(`${arg} --params: ${e.message.replace(/^params: /, '')}`)
         continue
       }
+    }
+    // at a given height, a legged deck's legs reach the floor (core/parts/partStand.ts), as the agent door's add_part does
+    if (o.at?.length === 3) {
+      const stood = standOnFloor(part, givenArgs)
+      if (stood !== part) part.params = Object.fromEntries(Object.entries(stood.params).map(([k, v]) => [k, typeof v === 'number' ? r6(v) : v]))
     }
     if (o.at?.length !== 3) {
       // on the floor: rested by its full params (a legged deck's stand height, a rig's bounds.bottom) and its yaw
