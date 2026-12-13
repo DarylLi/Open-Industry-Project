@@ -111,6 +111,10 @@ export function createFloorReflection(sceneRT: RenderTarget, camera: Camera, sce
     // (quality 1) removed the steps too and cost 2 ms more.
     binaryRefine: true,
   })
+  // SSRNode blurs its result into a mip chain of five levels and renders every level each frame. Its constructor
+  // fixed the level it reads at roughness² × 4 = 0.49, between levels 0 and 1, so the chain is cut to those two
+  // (docs/three-coupling.md). That saves three blur renders a frame, about 0.3 ms of CPU, and changes no pixel.
+  ;(pass as unknown as { _blurRenderTarget: RenderTarget })._blurRenderTarget.texture.mipmaps.length = 2
   // half resolution, and a step every other pixel: the march costs one depth read per step
   pass.resolutionScale = 0.5
   pass.quality.value = 0.5
