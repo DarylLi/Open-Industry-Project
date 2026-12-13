@@ -50,13 +50,14 @@ import { commsOn } from './conveyor/conveyorDirection'
 import { INTERIOR_COLUMN_SIZE, interiorColumnHeight, interiorColumns } from './building/buildingColumns'
 import { cargoView } from './frame'
 import { isOutputEnd, snapConveyor } from './snap/snapConveyor'
-import { dropTarget, MATED_MOVE, MATED_TURN } from './flow/lineGraph'
+import { dropTarget, lineGraph, MATED_MOVE, MATED_TURN } from './flow/lineGraph'
+import { itemSize, namedProducts } from './heldStock'
 import type { ParamValue } from './parts/partApi'
 import { resolvePartParams } from './parts/partScript'
 import { movedBy, restDecks } from './rig/rigDecks'
 import { qApply, type RigParams } from './rig/rigPose'
 import { rigSolids } from './rig/rigSolids'
-import type { PartInstance } from './types'
+import type { PartInstance, SdkPartParams } from './types'
 
 /**
  * Snap kinds that make a part a guest: it is placed onto a host, so having no host is a defect.
@@ -415,8 +416,72 @@ function nearMissFindings(boxes: readonly WorldBox[]): LayoutFinding[] {
 const LANE_INSET = 0.02
 /** a solid whose top is this little above the deck top is ridden over like a seam (m) */
 const LANE_RISE = 0.002
-/** a solid starting higher than this above the deck top spans the lane overhead rather than standing in it (m) */
+/** a solid starting higher than this above the deck top spans the lane overhead rather than standing in it, when no
+ *  product taller than this is known to reach the lane (m) */
 const LANE_STANDS = 0.05
+
+interface TallestProduct {
+  id: string
+  height: number
+}
+
+/**
+ * The tallest product named anywhere in the scene, and a lookup of the tallest one that reaches each conveying part.
+ * A product reaches every part of the line its feed or magazine is on: the parts the line graph joins to it, through
+ * conveyors, ports, robots and sinks. Products are what the parts' product params name (a spawner's, a magazine's),
+ * at their stored settings. The lookup builds the line graph the first time it is asked.
+ */
+function productReach(parts: readonly PartInstance[]): { tallest: number; of: (partId: string) => TallestProduct | null } {
+  const sizes = new Map<string, number | null>()
+  const heightOf = (id: string, params: SdkPartParams): number | null => {
+    const key = `${id}\u0000${JSON.stringify(params)}`
+    if (!sizes.has(key)) sizes.set(key, itemSize(id, params)?.[1] ?? null)
+    return sizes.get(key)!
+  }
+  const named = new Map<string, TallestProduct>()
+  let tallest = 0
+  for (const p of parts) {
+    if (p.type !== 'part') continue
+    const pkg = getPackage(p.packageId)
+    if (!pkg) continue
+    for (const product of namedProducts(p, pkg)) {
+      const height = heightOf(product.id, product.params)
+      if (height === null || height <= (named.get(p.id)?.height ?? 0)) continue
+      named.set(p.id, { id: product.id, height })
+      tallest = Math.max(tallest, height)
+    }
+  }
+  let byPart: Map<string, TallestProduct> | null = null
+  const of = (partId: string): TallestProduct | null => {
+    if (!byPart) {
+      // the parts the line graph joins, as groups: what one feed makes reaches every part of its group
+      const up = new Map<string, string>()
+      const root = (id: string): string => {
+        let r = id
+        while (up.has(r) && up.get(r) !== r) r = up.get(r)!
+        up.set(id, r)
+        return r
+      }
+      for (const j of lineGraph(parts).joins) {
+        const a = root(j.from)
+        const b = root(j.to)
+        if (a !== b) up.set(a, b)
+      }
+      const byRoot = new Map<string, TallestProduct>()
+      for (const [id, t] of named) {
+        const r = root(id)
+        if (t.height > (byRoot.get(r)?.height ?? 0)) byRoot.set(r, t)
+      }
+      byPart = new Map()
+      for (const p of parts) {
+        const t = byRoot.get(root(p.id))
+        if (t) byPart.set(p.id, t)
+      }
+    }
+    return byPart.get(partId) ?? null
+  }
+  return { tallest, of }
+}
 
 /** a part's pose taken without its tilt, which is level for every part this check reads */
 const level = (p: PartInstance): boolean => Math.abs(p.rotationX ?? 0) < LEVEL && Math.abs(p.rotationZ ?? 0) < LEVEL
@@ -454,8 +519,9 @@ const LANE_STEP = 0.05
  * so it reaches over a conveyor's deck. Cargo riding the deck runs into it, and the run shows only a jam or a load
  * turned askew. The lane is each level `conveys` deck of a rig at rest, in plan, from its top up. A conveyor drawn
  * from its bed (a built-in belt) has no decks, and its lane is its bed's conveying surface, read every LANE_STEP under
- * the solid. A solid counts when it starts at or near the deck top, rises above it, and reaches more than LANE_INSET
- * into the deck in plan. Which parts reach a lane is read from their solids, not their footprint: a machine from a
+ * the solid. A solid counts when it rises above the deck top, reaches more than LANE_INSET into the deck in plan, and
+ * starts within LANE_STANDS of the top, or higher but under the tallest product that reaches the conveyor
+ * ({@link productReach}). Which parts reach a lane is read from their solids, not their footprint: a machine from a
  * model has the plan of its bed as its footprint, and its body (an operator panel) can stand well outside it.
  * check-part reports the same of a part's own solids (rig/rigDecks.ts laneObstructions). Left out: cargo, a part that
  * seats onto a host (a sensor, a blade stop or a transfer seated in a bed declares that it belongs there), and what
@@ -464,6 +530,11 @@ const LANE_STEP = 0.05
 function laneFindings(parts: readonly PartInstance[], boxes: readonly WorldBox[]): LayoutFinding[] {
   const boxOf = new Map(boxes.map((b) => [b.part.id, b]))
   const out: LayoutFinding[] = []
+  const products = productReach(parts)
+  /** whether a solid starting `gap` above a lane's top stands in it: under LANE_STANDS always, and under the tallest
+   *  product that reaches `host`. The line graph is built only when a solid hangs in between. */
+  const blocks = (host: PartInstance, gap: number): boolean =>
+    gap <= LANE_STANDS || (gap < products.tallest && gap < (products.of(host.id)?.height ?? 0))
   // a part's fixed solids and the world box around them, worked out once
   const reachOf = new Map<string, { solids: ReturnType<typeof fixedSolids>; box: WorldBox | null }>()
   const reach = (other: PartInstance): { solids: ReturnType<typeof fixedSolids>; box: WorldBox | null } => {
@@ -517,10 +588,11 @@ function laneFindings(parts: readonly PartInstance[], boxes: readonly WorldBox[]
           }
           for (const d of decks) {
             const top = d.box.max[1]
-            if (max[1]! <= top + LANE_RISE || min[1]! > top + LANE_STANDS) continue
+            if (max[1]! <= top + LANE_RISE) continue
             const ix = Math.min(max[0]!, d.box.max[0]) - Math.max(min[0]!, d.box.min[0])
             const iz = Math.min(max[2]!, d.box.max[2]) - Math.max(min[2]!, d.box.min[2])
-            if (ix > LANE_INSET && iz > LANE_INSET) return { link: s.link, deck: `deck "${d.name}"`, inset: Math.min(ix, iz), top: max[1]! - top }
+            if (ix <= LANE_INSET || iz <= LANE_INSET || !blocks(host, min[1]! - top)) continue
+            return { link: s.link, deck: `deck "${d.name}"`, inset: Math.min(ix, iz), top: max[1]! - top, gap: min[1]! - top }
           }
           if (bed) {
             // the surface under the solid, LANE_INSET in from its sides, so a solid that only touches the edge of
@@ -531,6 +603,7 @@ function laneFindings(parts: readonly PartInstance[], boxes: readonly WorldBox[]
             const nx = Math.min(Math.ceil((x1 - x0) / LANE_STEP), 200)
             const nz = Math.min(Math.ceil((z1 - z0) / LANE_STEP), 200)
             let rise: number | null = null
+            let gap = Infinity
             for (let i = 0; i <= nx; i++) {
               for (let k = 0; k <= nz; k++) {
                 const lx = nx === 0 ? x0 : x0 + ((x1 - x0) * i) / nx
@@ -538,8 +611,9 @@ function laneFindings(parts: readonly PartInstance[], boxes: readonly WorldBox[]
                 const surface = bed.surfaceAt(host, lx, lz)
                 if (!surface) continue
                 const top = surface.y - host.position[1]
-                if (max[1]! <= top + LANE_RISE || min[1]! > top + LANE_STANDS) continue
+                if (max[1]! <= top + LANE_RISE || !blocks(host, min[1]! - top)) continue
                 rise = Math.max(rise ?? 0, max[1]! - top)
+                gap = Math.min(gap, min[1]! - top)
               }
             }
             if (rise !== null) {
@@ -547,13 +621,14 @@ function laneFindings(parts: readonly PartInstance[], boxes: readonly WorldBox[]
               const fp = bed.footprint(host)
               const ix = Math.min(max[0]!, (fp.cx ?? 0) + fp.hx) - Math.max(min[0]!, (fp.cx ?? 0) - fp.hx)
               const iz = Math.min(max[2]!, (fp.cz ?? 0) + fp.hz) - Math.max(min[2]!, (fp.cz ?? 0) - fp.hz)
-              return { link: s.link, deck: '', inset: Math.min(ix, iz), top: rise }
+              return { link: s.link, deck: '', inset: Math.min(ix, iz), top: rise, gap }
             }
           }
         }
         return null
       })()
       if (!hit) continue
+      const overhead = hit.gap > LANE_STANDS ? products.of(host.id) : null
       const name = typeof other.name === 'string' && other.name !== '' ? other.name : undefined
       const hostName = typeof host.name === 'string' && host.name !== '' ? `${host.name} (${host.id})` : host.id
       const mm = (v: number): string => `${Math.round(v * 1000)} mm`
@@ -563,7 +638,9 @@ function laneFindings(parts: readonly PartInstance[], boxes: readonly WorldBox[]
         packageId: other.packageId,
         kind: 'inLane',
         severity: 'warning',
-        detail: `its solid "${hit.link}" stands ${mm(hit.inset)} into the lane of ${hostName}${hit.deck ? ` (${hit.deck})` : ''} and ${mm(hit.top)} above its top: cargo riding that conveyor runs into it. Move it clear of the lane`,
+        detail: overhead
+          ? `its solid "${hit.link}" hangs ${mm(hit.gap)} above the lane of ${hostName}${hit.deck ? ` (${hit.deck})` : ''}, ${mm(hit.inset)} into it, and ${getPackage(overhead.id)?.name ?? overhead.id} (${overhead.id}), ${mm(overhead.height)} tall, reaches that conveyor: it runs into the solid. Raise it clear of the product or move it out of the lane`
+          : `its solid "${hit.link}" stands ${mm(hit.inset)} into the lane of ${hostName}${hit.deck ? ` (${hit.deck})` : ''} and ${mm(hit.top)} above its top: cargo riding that conveyor runs into it. Move it clear of the lane`,
       })
     }
   }

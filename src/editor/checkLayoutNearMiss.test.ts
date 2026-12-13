@@ -4,7 +4,8 @@
 
 import { beforeAll, describe, expect, it } from 'vitest'
 import { checkLayout, formatLayoutFinding } from '../core/checkLayout'
-import { clearPackages, getPackage } from '../core/parts/partRegistry'
+import { clearPackages, getPackage, registerPackage } from '../core/parts/partRegistry'
+import { PACKAGE_FORMAT } from '../core/parts/partPackage'
 import { createSdkPart } from '../core/scene/scene'
 import { findSnap } from '../core/snap/snapFeatures'
 import type { PartInstance } from '../core/types'
@@ -87,6 +88,30 @@ describe('a solid in a conveyor lane', () => {
     expect(f!.partId).toBe('pedestal')
     expect(formatLayoutFinding(f!)).toMatch(/stands \d+ mm into the lane of belt \(belt\) and/)
     expect(inLane([belt, { ...pedestal(0.785), position: [2, 0.5618, 0.785] } as PartInstance])).toEqual([])
+  })
+
+  it('warns for a solid hung lower than the product that reaches the lane, and not above it', () => {
+    // a beam across the lane, its underside `gap` over the bed's top at 0.4 m
+    registerPackage({
+      format: PACKAGE_FORMAT,
+      id: 'test.beam',
+      name: 'Beam',
+      params: {},
+      behavior: 'definePart(() => ({}))',
+      geometry: { kind: 'rig', links: [{ name: 'bar', shape: { kind: 'box', size: [0.2, 0.05, 1.4] }, offset: [0, 0.025, 0] }], joints: [], bounds: { length: 0.2, width: 1.4, top: 0.05, bottom: 0 } },
+    })
+    const beam = (gap: number): PartInstance => ({ ...place('test.beam', 'beam', [1, 0.4 + gap, 0]) }) as PartInstance
+    // a feed of 0.4 m boxes dropping onto the bed
+    const feed = place('oip.box-spawner', 'feed', [0.4, 0.4 + 0.2 + 0.2, 0])
+    // with no product known, 0.2 m over the lane is overhead
+    expect(inLane([bed(), beam(0.2)])).toEqual([])
+    const [f, ...rest] = inLane([bed(), feed, beam(0.2)])
+    expect(rest).toEqual([])
+    expect(f!.partId).toBe('beam')
+    expect(formatLayoutFinding(f!)).toMatch(/hangs 200 mm above the lane of bed \(bed\).*400 mm tall, reaches that conveyor/)
+    expect(inLane([bed(), feed, beam(0.45)])).toEqual([])
+    // a feed on another line does not reach it
+    expect(inLane([bed(), { ...feed, position: [0.4, 0.8, 5] } as PartInstance, beam(0.2)])).toEqual([])
   })
 
   it('passes a sensor mounted on the bed, a conveyor joined to it, and the demo', () => {

@@ -216,21 +216,37 @@ export function heldItemSize(part: SdkPart): [number, number, number] | null {
   const h = holdsOf(part)
   if (!h) return null
   const product = heldProduct(part, h.pkg, h.holds)
-  const cargo = getPackage(product.id)
+  return itemSize(product.id, product.params)
+}
+
+/** The size of one item of a cargo package with these params over its defaults, [x, y, z] in m, or null when it
+ *  isn't loaded. */
+export function itemSize(packageId: string, params: SdkPartParams = {}): [number, number, number] | null {
+  const cargo = getPackage(packageId)
   if (!cargo) return null
-  const made = createSdkPart(cargo, 'held-size', [0, 0, 0], 0)
-  const fp = partFootprint({ ...made, params: { ...made.params, ...product.params } })
+  const made = createSdkPart(cargo, 'item-size', [0, 0, 0], 0)
+  const fp = partFootprint({ ...made, params: { ...made.params, ...params } })
   const size: [number, number, number] = [fp.hx * 2, fp.y1 - fp.y0, fp.hz * 2]
   return size.every((v) => v > 0) ? size : null
 }
 
+/** The products a part's product params name, each with the settings stored beside it ({@link ParamSpec.settings}):
+ *  what a spawner makes or a magazine holds. Its own values, else the defaults. */
+export function namedProducts(part: PartInstance, pkg: PartPackage): { id: string; params: SdkPartParams }[] {
+  const own = (part.params ?? {}) as Record<string, unknown>
+  const out: { id: string; params: SdkPartParams }[] = []
+  for (const [key, spec] of Object.entries(pkg.params)) {
+    if (spec.type !== 'string' || spec.product !== true) continue
+    const v = own[key] ?? spec.default
+    if (typeof v !== 'string' || !v || v === pkg.id) continue
+    out.push({ id: v, params: spec.settings ? productSettingsOf(own[spec.settings] ?? pkg.params[spec.settings]?.default) : {} })
+  }
+  return out
+}
+
 /** The size of one item of a cargo package at its default settings, [x, y, z] in m, or null when it isn't loaded. */
 export function productSize(packageId: string): [number, number, number] | null {
-  const cargo = getPackage(packageId)
-  if (!cargo) return null
-  const fp = partFootprint(createSdkPart(cargo, 'product-size', [0, 0, 0], 0))
-  const size: [number, number, number] = [fp.hx * 2, fp.y1 - fp.y0, fp.hz * 2]
-  return size.every((v) => v > 0) ? size : null
+  return itemSize(packageId)
 }
 
 /**
