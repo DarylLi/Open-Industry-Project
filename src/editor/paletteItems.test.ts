@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { rankPaletteItems, scoreMatch, type PaletteItem } from './paletteItems'
+import { matchedWord, rankPaletteItems, scoreMatch, type PaletteItem } from './paletteItems'
 
 function item(kind: PaletteItem['kind'], label: string, group = 'X'): PaletteItem {
   return {
@@ -74,9 +74,29 @@ describe('rankPaletteItems', () => {
     expect(hits).toEqual([])
   })
 
-  it('returns everything for an empty query', () => {
+  it('lists only the commands for an empty query when nothing is recent', () => {
     const all = [item('command', 'Undo'), item('part', 'Diverter'), item('catalog', 'Spur')]
-    expect(rankPaletteItems(all, '')).toHaveLength(3)
+    expect(rankPaletteItems(all, '').map((h) => h.key)).toEqual(['command:Undo'])
+  })
+
+  it('puts recent rows first on an empty query, newest first, any kind, each once', () => {
+    const all = [item('command', 'Undo'), item('command', 'Redo'), item('part', 'Diverter'), item('catalog', 'Spur')]
+    const hits = rankPaletteItems(all, '', 8, ['part:Diverter', 'command:Redo', 'part:Gone'])
+    expect(hits.map((h) => h.key)).toEqual(['part:Diverter', 'command:Redo', 'command:Undo'])
+  })
+
+  it('ignores the recent list once something is typed', () => {
+    const all = [item('command', 'Diverter Mode'), item('part', 'Diverter')]
+    expect(rankPaletteItems(all, 'diverter', 8, ['command:Diverter Mode'])[0]!.key).toBe('part:Diverter')
+  })
+
+  it('finds a scene part by one of its tags and says which', () => {
+    const merge: PaletteItem = { ...item('part', 'Merge A', 'Scene'), findBy: ['Diverter', 'UL21_15_VFD'] }
+    expect(rankPaletteItems([merge], 'ul21_15')).toHaveLength(1)
+    expect(matchedWord(merge, 'ul21_15')).toBe('UL21_15_VFD')
+    expect(matchedWord(merge, 'diverter')).toBe('Diverter')
+    // the label itself answered, so the row keeps its own detail
+    expect(matchedWord(merge, 'merge')).toBeUndefined()
   })
 
   it('caps parts so a big scene cannot crowd out the commands', () => {

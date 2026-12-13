@@ -122,6 +122,43 @@ try {
     const sel = await qo.evaluate(() => window.__oip.store.getState().selectedIds)
     check('Enter selects that part in the scene', sel.length === 1 && sel[0] === target.id, JSON.stringify(sel))
 
+    // the next empty palette offers it again first, and no other scene part
+    await qo.keyboard.press('Control+Shift+P')
+    await waitQo(true)
+    await qo.waitForTimeout(200)
+    const empty = await rows()
+    check('an empty query lists the part just chosen first', empty[0]?.label === target.name && empty[0]?.kind === 'part', JSON.stringify(empty.slice(0, 3)))
+    check('and no scene part it was not asked for', empty.filter((r) => r.kind === 'part').length === 1, `${empty.filter((r) => r.kind === 'part').length} part rows`)
+    await qo.keyboard.press('Escape')
+    await waitQo(false)
+
+    // A controls engineer knows a device by its tag. A tag no part shares finds that part, and the row shows the tag.
+    const tagged = await qo.evaluate(() => {
+      const s = window.__oip.store.getState()
+      const owners = {}
+      for (const p of s.scene.parts) {
+        for (const v of Object.values(p.params ?? {})) {
+          if (typeof v === 'string' && /^[A-Za-z_][A-Za-z0-9_]{5,}$/.test(v)) (owners[v] ??= new Set()).add(p.id)
+        }
+      }
+      const hit = Object.entries(owners).find(([tag, ids]) => ids.size === 1 && !s.scene.parts.some((p) => (p.name ?? '').includes(tag)))
+      return hit ? { tag: hit[0], id: [...hit[1]][0] } : null
+    })
+    if (tagged) {
+      await qo.keyboard.press('Control+Shift+P')
+      await waitQo(true)
+      await qo.locator('.palette-input').fill(tagged.tag, { force: true })
+      await qo.waitForTimeout(200)
+      const tagRows = await qo.evaluate(() =>
+        [...document.querySelectorAll('.palette-item[data-kind="part"]')].map((b) => b.querySelector('.palette-chord')?.textContent ?? ''),
+      )
+      check(`a part is found by its tag ("${tagged.tag}")`, tagRows.includes(tagged.tag), JSON.stringify(tagRows.slice(0, 4)))
+      await qo.keyboard.press('Escape')
+      await waitQo(false)
+    } else {
+      check('the demo has a part with a tag of its own', false, 'none found - this check went vacuous')
+    }
+
     // Same-named parts must be distinguishable. The demo has seven "Box 15" (one per pallet stack),
     // because partDisplayName numbers unnamed parts among their siblings - correct in the tree, where
     // you can see the parent, and useless in a flat list. Each row carries where it lives, the way VS

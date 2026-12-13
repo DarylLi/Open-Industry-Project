@@ -18,7 +18,9 @@ import { partDisplayNames, partTypeName } from '../../core/parts/partDisplayName
 import { PART_DEFS } from '../../core/types'
 import { commandChord, commandDisabledReason, commandEnabled, groupLabel, runCommand, visibleCommands } from '../commands'
 import { DESKTOP_SHELL } from '../desktop/desktopMenuBridge'
-import { englishAlias, rankPaletteItems, type PaletteItem } from '../paletteItems'
+import { englishAlias, matchedWord, rankPaletteItems, type PaletteItem } from '../paletteItems'
+import { notePaletteUse, recentPaletteKeys } from '../paletteRecents'
+import { tagUses } from '../../core/parts/partDuplicate'
 import type { EditorController } from '../controller'
 import type { EditorState, EditorStore } from '../store/store'
 import { defineMessages, messageSource, t } from '../../core/i18n'
@@ -86,12 +88,15 @@ export function CommandPalette({ store, state, controller, onClose }: CommandPal
     const names = partDisplayNames(state.scene.parts)
     for (const part of state.scene.parts) {
       const parent = part.parent ? byId.get(part.parent) : undefined
+      const typeName = partTypeName(part)
       out.push({
         key: `part:${part.id}`,
         kind: 'part',
         group: 'Scene', // identity: groupChip renders the heading
-        label: names.get(part.id) ?? partTypeName(part),
-        detail: parent ? (names.get(parent.id) ?? partTypeName(parent)) : partTypeName(part),
+        label: names.get(part.id) ?? typeName,
+        detail: parent ? (names.get(parent.id) ?? partTypeName(parent)) : typeName,
+        // a renamed diverter is still found by "diverter", and a device by the tag a controls engineer knows it by
+        findBy: [typeName, ...tagUses(part).map((u) => u.tag)],
         target: { kind: 'part', id: part.id },
       })
     }
@@ -123,7 +128,7 @@ export function CommandPalette({ store, state, controller, onClose }: CommandPal
     return out
   }, [state.scene.parts, state.bundledPackages, state.userPackages, state.readOnly, state.running])
 
-  const hits = useMemo(() => rankPaletteItems(items, query), [items, query])
+  const hits = useMemo(() => rankPaletteItems(items, query, 8, recentPaletteKeys()), [items, query])
 
   useEffect(() => setActive(0), [query])
 
@@ -135,6 +140,7 @@ export function CommandPalette({ store, state, controller, onClose }: CommandPal
   const choose = (item: PaletteItem) => {
     if (item.disabled) return
     const t = item.target
+    notePaletteUse(item.key)
     onClose()
     if (t.kind === 'command') {
       runCommand(t.id)
@@ -192,7 +198,9 @@ export function CommandPalette({ store, state, controller, onClose }: CommandPal
           onChange={(e) => setQuery(e.target.value)}
         />
         <div className="palette-list" ref={listRef} role="listbox">
-          {hits.map((item, i) => (
+          {hits.map((item, i) => {
+            const detail = matchedWord(item, query) ?? item.detail
+            return (
             <button
               key={item.key}
               type="button"
@@ -208,9 +216,10 @@ export function CommandPalette({ store, state, controller, onClose }: CommandPal
             >
               <span className="palette-group">{groupChip(item)}</span>
               <span className="palette-label">{item.label}</span>
-              {item.detail && <span className="palette-chord">{item.detail}</span>}
+              {detail && <span className="palette-chord">{detail}</span>}
             </button>
-          ))}
+            )
+          })}
           {hits.length === 0 && <div className="palette-empty">{t(M.empty)}</div>}
         </div>
       </div>

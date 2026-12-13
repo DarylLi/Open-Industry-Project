@@ -91,6 +91,26 @@ function findByScore(words: readonly string[], q: string): number {
   return best
 }
 
+/**
+ * The extra word that found `item`, when it ranks the row above its label: a scene part found by one of its tags
+ * shows that tag, so the person sees why a part named "Merge A" answered "UL21_15".
+ */
+export function matchedWord(item: PaletteItem, query: string): string | undefined {
+  const q = query.trim()
+  if (q === '' || item.findBy === undefined) return undefined
+  const label = scoreMatch(item.label, q) ?? -1
+  let best: string | undefined
+  let bestScore = label
+  for (const word of item.findBy) {
+    const score = scoreMatch(word, q)
+    if (score !== null && score >= 700 && score - 1 > bestScore) {
+      best = word
+      bestScore = score - 1
+    }
+  }
+  return best
+}
+
 /** later tiers lose ties - see the header: kind is a tie-break, never a boost */
 const KIND_RANK: Record<PaletteKind, number> = { command: 0, part: 1, catalog: 2 }
 
@@ -98,9 +118,18 @@ const KIND_RANK: Record<PaletteKind, number> = { command: 0, part: 1, catalog: 2
  * Rank and cut. `perKindCap` keeps one populous kind from crowding the others out: a scene with 300
  * parts would otherwise fill every visible row with parts on a one-letter query and hide the
  * commands entirely.
+ *
+ * An empty query lists the `recent` keys first, newest first, then the commands. Scene parts and catalog packages
+ * appear there only when recent: the first eight parts in scene order are noise before anything is typed.
  */
-export function rankPaletteItems(items: readonly PaletteItem[], query: string, perKindCap = 8): PaletteItem[] {
+export function rankPaletteItems(items: readonly PaletteItem[], query: string, perKindCap = 8, recent: readonly string[] = []): PaletteItem[] {
   const q = query.trim()
+  if (q === '') {
+    const byKey = new Map(items.map((i) => [i.key, i]))
+    const first = recent.map((k) => byKey.get(k)).filter((i): i is PaletteItem => i !== undefined)
+    const shown = new Set(first.map((i) => i.key))
+    return [...first, ...items.filter((i) => i.kind === 'command' && !shown.has(i.key))]
+  }
   const scored: { item: PaletteItem; score: number }[] = []
   for (const item of items) {
     // the group is searchable too, so "view problems" finds the View command
