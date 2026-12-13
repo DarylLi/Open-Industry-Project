@@ -87,7 +87,9 @@ minus (`--at=-3.6,0.8,0`), and stops with its usage line on a flag it does not k
   literals is refused, as is a param it does not declare (the error lists those it does).
   Each folder takes the same edit, and its `manifest.json` and `behavior.js` are written only when `check-part` passes on the result,
   which checks each default against its param's type;
-  it prints each field old -> new, then the result's warnings, marking `new:` those the edit brought. A folder with
+  it prints each field old -> new, then the result's warnings, marking `new:` those the edit brought. A link turned
+  in its parent takes its `size` in its own axes, and the change line says which of the parent's axes those run
+  along: run the edit with `--dry-run` first when resizing one, since that prints the same lines and writes nothing. A folder with
   a `part.js` is refused (make the change there and `build-parts`). A change to a link a model made is replaced by
   the next `import-model --update`. A project keeps its own copy of the part: after editing the part's own folder,
   `add-part <project-folder> <part-folder>` brings the change to it (the output names the command). Exit 1 = an edit
