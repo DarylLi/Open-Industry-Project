@@ -172,20 +172,45 @@ export function straightBedMisfit(geo: RigGeometry, params: RigParams, length: n
   return { shift, length: max[0] - min[0], width: max[2] - min[2], offCentre, wrongLength }
 }
 
-/** The axes a deck runs along in plan: its longer side, and both for a square one (a transfer). */
-function runsOf(deck: RestDeck): (0 | 2)[] {
+/** A port as the lane check reads it, in part space: where cargo crosses, the way it leaves in plan ([x, z]) and the
+ *  width of the conveying face there (m, default 0.5 as PartPort's). */
+export interface LanePort {
+  at: readonly [number, number, number]
+  out: readonly [number, number]
+  width?: number
+}
+
+/** a port this far above or below a deck's top is not on that deck (m), as portsOffDeck takes it */
+const PORT_RISE = 0.05
+
+/**
+ * The axes cargo runs along on a deck in plan. A port's line of travel runs through the part along its `out`, as wide
+ * as the port, so the decks in a row between an infeed and an outfeed port all run that way. A deck at the port's
+ * height that the line crosses takes its axis. A deck no port's line crosses runs along its longer side, and both
+ * ways when it is square (a transfer).
+ */
+function runsOf(deck: RestDeck, ports: readonly LanePort[]): (0 | 2)[] {
+  const runs = new Set<0 | 2>()
+  for (const p of ports) {
+    if (Math.abs(p.at[1] - deck.box.max[1]) > PORT_RISE) continue
+    const axis = Math.abs(p.out[0]) >= Math.abs(p.out[1]) ? 0 : 2
+    const across = axis === 0 ? 2 : 0
+    const half = (p.width ?? 0.5) / 2
+    if (Math.min(p.at[across] + half, deck.box.max[across]) - Math.max(p.at[across] - half, deck.box.min[across]) > INSET) runs.add(axis)
+  }
+  if (runs.size > 0) return ([0, 2] as const).filter((a) => runs.has(a))
   const lx = deck.box.max[0] - deck.box.min[0]
   const lz = deck.box.max[2] - deck.box.min[2]
   return ([0, 2] as const).filter((axis) => (axis === 0 ? lx : lz) >= 0.9 * (axis === 0 ? lz : lx))
 }
 
-/** How far a box reaches past the ends of the decks at this height (m), along the way `deck` runs: cargo comes on
- *  across an end, not a side. A deck's run is its longer side in plan, and both ways for a square one (a transfer).
- *  Negative when it stops short of every end, by how far; -Infinity when no deck at this height overlaps it. */
-function pastDecks(box: Box, deck: RestDeck, decks: readonly RestDeck[], top: number): number {
+/** How far a box reaches past the ends of the decks at this height (m), along the ways `deck` runs ({@link runsOf}):
+ *  cargo comes on across an end, not a side. Negative when it stops short of every end, by how far; -Infinity when
+ *  no deck at this height overlaps it. */
+function pastDecks(box: Box, deck: RestDeck, decks: readonly RestDeck[], top: number, runs: readonly (0 | 2)[]): number {
   const level = decks.filter((d) => Math.abs(d.box.max[1] - top) <= RISE)
   let past = -Infinity
-  for (const axis of runsOf(deck)) {
+  for (const axis of runs) {
     const other = axis === 0 ? 2 : 0
     // the decks the box overlaps across the other axis are the ones that could cover it along this one
     const over = level.filter((d) => Math.min(box.max[other], d.box.max[other]) - Math.max(box.min[other], d.box.min[other]) > INSET)
@@ -202,12 +227,14 @@ function pastDecks(box: Box, deck: RestDeck, decks: readonly RestDeck[], top: nu
  * below the deck's top, ends above it, and reaches into the deck in plan. Left out, since they are in the lane on
  * purpose or not at rest: a link a joint moves (a stop blade, a pusher), a side guard or rail, an arrayed link,
  * another deck, and a wall that comes in from one side of the deck (a frame member or a guide narrowing the lane).
+ * Which ways a deck runs, and so which are its sides and which its ends, comes from the part's `ports` where one's
+ * line crosses the deck ({@link runsOf}).
  *
  * A solid that stops within DIP under the deck's top counts as well when it reaches to within INSET of an end of
  * the deck where no other deck covers it, or past it, with `past` set (negative when it stops short). Cargo rides
  * up to DIP into a deck, so cargo coming on from a neighbour meets that end face.
  */
-export function laneObstructions(geo: RigGeometry, params: RigParams): LaneObstruction[] {
+export function laneObstructions(geo: RigGeometry, params: RigParams, ports: readonly LanePort[] = []): LaneObstruction[] {
   const poses = rigWorldPoses(geo, {}, undefined, 1, params)
   const moves = movedBy(geo)
   const decks = restDecks(geo, params, poses)
@@ -227,15 +254,15 @@ export function laneObstructions(geo: RigGeometry, params: RigParams): LaneObstr
       const inX = ix > INSET || (ix > 0 && ix >= box.max[0] - box.min[0] - 1e-9)
       const inZ = iz > INSET || (iz > 0 && iz >= box.max[2] - box.min[2] - 1e-9)
       if (!inX || !inZ) continue
+      const runs = runsOf(d, ports)
       if (under) {
-        const past = pastDecks(box, d, decks, top)
+        const past = pastDecks(box, d, decks, top, runs)
         if (past <= -INSET) continue
         out.push({ link: l.name, deck: d.name, surfaceY: top, topY: box.max[1], inset: Math.min(ix, iz), past })
         break
       }
       // a wall comes in from one side of the lane. A solid that reaches only the deck's ends, or both its sides,
       // stands across the way the cargo runs.
-      const runs = runsOf(d)
       const sides = ([0, 2] as const).filter((a) => runs.length === 2 || !runs.includes(a))
       const fromSide = (a: 0 | 2): boolean => (box.min[a] <= d.box.min[a]) !== (box.max[a] >= d.box.max[a])
       if (sides.some(fromSide) && box.max[1] > top + WALL) continue

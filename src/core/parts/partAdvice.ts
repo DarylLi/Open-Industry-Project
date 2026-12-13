@@ -7,7 +7,7 @@ import { drawnElsewhere, emptyBox, growBox, isEmpty, meshLinkBox, meshLinkNodeNa
 import { scriptedArmJoints } from '../flow/robotCarries'
 import { editDistance } from '../editDistance'
 import { evalPartGeometry } from '../geometry/geometryEval'
-import { laneObstructions, portsOffDeck, restDecks, straightBedMisfit } from '../rig/rigDecks'
+import { laneObstructions, portsOffDeck, restDecks, straightBedMisfit, type LanePort } from '../rig/rigDecks'
 import { rigIdleJoints, robotDeclOfScript } from '../robot/robotIk'
 import { arrayInstanceDeltas, linkHalfExtents, qApply, resolvedMeshScale, rigWorldPoses, type LinkPose, type RigParams } from '../rig/rigPose'
 import { rigRestExtent } from '../rig/rigExtent'
@@ -334,7 +334,11 @@ function adviceFor(pkg: PartPackage, glb: (asset: PartAsset) => Uint8Array | nul
 
     try {
       // A fixed solid standing up through a conveying deck stops the cargo riding it, and the run only shows a jam.
-      for (const o of laneObstructions(rig, defaults)) {
+      // Which way cargo runs on each deck: along each port, and along X through a straight bed, whose two ends are
+      // where neighbours join and which is centred on the origin with its surface at y = 0.
+      const lanePorts: LanePort[] = partLocalPorts(probe).map((p) => ({ at: [p.x, p.y, p.z], out: [p.outX, p.outZ], width: p.width }))
+      if (pkg.conveyor?.bed === 'straight' && fp) lanePorts.push({ at: [0, 0, (fp.z[0] + fp.z[1]) / 2], out: [1, 0], width: fp.z[1] - fp.z[0] })
+      for (const o of laneObstructions(rig, defaults, lanePorts)) {
         if (o.past !== undefined) {
           warn(`link "${o.link}" is solid up to y = ${round(o.topY)}, just under the top of the conveying link "${o.deck}" (y = ${round(o.surfaceY)}), and ${o.past > 1e-4 ? `reaches ${round(o.past)} m past an end of the deck` : 'ends at an end of the deck'}: cargo rides a few mm into a deck, so cargo coming on from a neighbour catches on its end. Lower it 10 mm or more under the deck top, or set \`collision: 'none'\` if it is only drawn`)
           continue

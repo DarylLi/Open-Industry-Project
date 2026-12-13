@@ -1495,8 +1495,9 @@ The decks move the cargo, and the model's own belt, drums and rollers stand stil
 
 `check-part` also warns about a fixed solid that stands up through a deck inside its lane. A machine body boxed a
 few millimetres taller than its belt stops every load, and the run only shows a jam. Lower the box to the deck's
-top or move it out of the lane. A wall that comes in from the deck's edge and stands more than 3 cm above it is read
-as a guide and passed.
+top or move it out of the lane. A wall that comes in from one side of the lane and stands more than 3 cm above the
+deck is read as a guide and passed. Which edges are sides and which are ends comes from the way cargo runs: along each
+port whose line crosses the deck, and along X through a straight bed. A deck with neither runs along its longer side.
 
 ## Params
 

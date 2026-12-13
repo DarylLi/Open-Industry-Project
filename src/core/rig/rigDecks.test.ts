@@ -80,6 +80,25 @@ describe('laneObstructions', () => {
     expect(laneObstructions(rig([box('bar', [0.1, 0.485, 0.7], [0, 0.2425, 0])]), {})).toHaveLength(1)
   })
 
+  it('takes the way cargo runs from the ports, not the deck shape', () => {
+    // a deck 0.6 m along X and 2 m across, fed along X: its ports say X, its longer side says Z
+    const wide: RigLink = { name: 'deck', shape: { kind: 'box', size: [0.6, 0.1, 2] }, offset: [0, 0.35, 0], conveys: true }
+    const geo = (links: RigLink[]): RigGeometry => ({ kind: 'rig', links: [wide, ...links], joints: [] })
+    const ports = [
+      { at: [-0.3, 0.4, 0] as const, out: [-1, 0] as const, width: 1.8 },
+      { at: [0.3, 0.4, 0] as const, out: [1, 0] as const, width: 1.8 },
+    ]
+    // a motor box coming in 5 cm from the infeed end, in the middle of the lane
+    const motor = box('motor', [0.2, 0.485, 0.4], [-0.35, 0.2425, 0])
+    expect(laneObstructions(geo([motor]), {})).toEqual([])
+    expect(laneObstructions(geo([motor]), {}, ports).map((o) => o.link)).toEqual(['motor'])
+    // a guide coming in from the side is still a wall
+    expect(laneObstructions(geo([box('guide', [0.6, 0.485, 0.2], [0, 0.2425, 0.95])]), {}, ports)).toEqual([])
+    // a port well above the deck is not on it
+    const high = ports.map((p) => ({ ...p, at: [p.at[0], 1.2, p.at[2]] as const }))
+    expect(laneObstructions(geo([motor]), {}, high)).toEqual([])
+  })
+
   it('reports a thin plate wholly inside the lane, and not one that only touches the edge', () => {
     expect(laneObstructions(rig([box('plate', [0.01, 0.5, 0.3], [0, 0.25, 0])]), {})).toHaveLength(1)
     expect(laneObstructions(rig([box('strip', [2, 0.405, 0.05], [0, 0.2025, 0.315])]), {})).toEqual([])
