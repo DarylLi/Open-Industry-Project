@@ -808,7 +808,8 @@ describe('PLC demo scene', () => {
       expect(bottom - deck, c.name).toBeGreaterThan(0.05)
       expect(bottom - deck, c.name).toBeLessThan(0.135)
       // ...so muting carries the line: two photo-eyes, A1 then A2 before the curtain in the bed's travel, each on the
-      // bed's side looking straight across it just above the rollers, and spaced for the shortest load that
+      // bed's side looking straight across it through the load (just over the rollers for a case, through a pallet's
+      // top slab), and spaced for the shortest load that
       // passes (a case's 0.4 m side on the case line, a pallet's 1.02 on the others), which must block an outer and an
       // inner eye at once. On the pallet lines that gap is also wider than a person is deep, so walking in does not
       // mute them; on the case line it cannot be (a case is shorter than a person), which the scene owns up to.
@@ -832,7 +833,14 @@ describe('PLC demo scene', () => {
         expect(paramsOf(eye!).maxRange as number, `${eye!.name} reaches the far side`).toBeGreaterThan(2 * halfW)
         const lens = eye!.position[1]! + EYE_LENS_H
         expect(lens - deck, `${eye!.name} lens over the rollers`).toBeGreaterThan(0.03)
-        expect(lens, `${eye!.name} lens under the lowest beam`).toBeLessThan(bottom)
+        if (cp.tag === 'CaseCurtain') {
+          // a case is solid, so just over the rollers sees it whole
+          expect(lens, `${eye!.name} lens under the lowest beam`).toBeLessThan(bottom)
+        } else {
+          // a pallet is open between its blocks: the beam must cross its top slab, or it reads clear between them
+          expect(lens - deck, `${eye!.name} lens above the fork pockets`).toBeGreaterThan(PALLET_POCKET_HEIGHT + 0.005)
+          expect(lens - deck, `${eye!.name} lens under the pallet's top`).toBeLessThan(PALLET_SIZE[1] - 0.005)
+        }
       }
       expect(at['A1']! < at['A2']! && at['A2']! < 0, `${c.name} eyes before the curtain, outer first`).toBe(true)
       const load = cp.tag === 'CaseCurtain' ? CASE_SHORT_SIDE : PALLET_SHORT_SIDE

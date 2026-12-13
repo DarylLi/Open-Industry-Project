@@ -3,8 +3,12 @@
 // A slab test on the same quaternion helpers as core/rig/rigPose, so a sensor rig's beam casts against cargo box
 // OBBs without three.js.
 
+import type { CargoPiece } from './cargoBody'
 import type { BoxFrame } from './frame'
+import { CARGO_KIND_PALLET, CARGO_KIND_TOTE } from './frame'
+import { palletCollider } from './pallet'
 import type { Quat, Vec3 } from './rig/rigPose'
+import { toteCollider } from './tote'
 
 /**
  * Ray (origin `o`, unit dir `d`) vs an axis-aligned box of half-extents `h` centred at the origin. Returns
@@ -120,6 +124,108 @@ export function rayCapsuleY(origin: Vec3, dir: Vec3, cx: number, cy: number, cz:
   return best === Infinity ? null : best
 }
 
+// A body whose shape has gaps is cast against its pieces, the same pieces its collider is built from: a pallet's
+// deck, blocks and runners (so an eye at block height sees through the fork channels), a tote's floor and walls, and a
+// part's own pieces (core/cargoBody.ts). Its bounding box is the cheap test that comes first, and the pieces are tried
+// only for a body the beam enters, nearer than anything it has hit already.
+
+const IDENTITY: Quat = [0, 0, 0, 1]
+const _rpO: Vec3 = [0, 0, 0]
+const _rpD: Vec3 = [0, 0, 0]
+
+/** v rotated by the conjugate of q, into `out` (the inlined form rayObb uses) */
+function unrotate(q: Quat, vx: number, vy: number, vz: number, out: Vec3): void {
+  const qx = -q[0], qy = -q[1], qz = -q[2], qw = q[3]
+  const tx = 2 * (qy * vz - qz * vy)
+  const ty = 2 * (qz * vx - qx * vz)
+  const tz = 2 * (qx * vy - qy * vx)
+  out[0] = vx + qw * tx + (qy * tz - qz * ty)
+  out[1] = vy + qw * ty + (qz * tx - qx * tz)
+  out[2] = vz + qw * tz + (qx * ty - qy * tx)
+}
+
+const _cyO: Vec3 = [0, 0, 0]
+const _cyD: Vec3 = [0, 0, 0]
+
+/** ray (in the piece's parent frame) vs a cylinder round its own local +Y: the entry distance, 0 from inside, or null */
+function rayCylinder(o: Vec3, d: Vec3, pos: Vec3, quat: Quat, radius: number, halfHeight: number): number | null {
+  unrotate(quat, o[0] - pos[0], o[1] - pos[1], o[2] - pos[2], _cyO)
+  unrotate(quat, d[0], d[1], d[2], _cyD)
+  const ox = _cyO[0], oy = _cyO[1], oz = _cyO[2]
+  const dx = _cyD[0], dy = _cyD[1], dz = _cyD[2]
+  const r2 = radius * radius
+  // the slab between the caps
+  let t0 = -Infinity
+  let t1 = Infinity
+  if (Math.abs(dy) < 1e-12) {
+    if (oy < -halfHeight || oy > halfHeight) return null
+  } else {
+    const a = (-halfHeight - oy) / dy
+    const b = (halfHeight - oy) / dy
+    t0 = Math.min(a, b)
+    t1 = Math.max(a, b)
+  }
+  // the infinite cylinder
+  const a = dx * dx + dz * dz
+  const c = ox * ox + oz * oz - r2
+  if (a < 1e-12) {
+    if (c > 0) return null
+  } else {
+    const b = ox * dx + oz * dz
+    const disc = b * b - a * c
+    if (disc < 0) return null
+    const q = Math.sqrt(disc)
+    t0 = Math.max(t0, (-b - q) / a)
+    t1 = Math.min(t1, (-b + q) / a)
+  }
+  if (t0 > t1 || t1 < 0) return null
+  return t0 >= 0 ? t0 : 0
+}
+
+/**
+ * Ray (world `origin`, unit `dir`) vs a body at `bodyPos` / `bodyQuat` made of `pieces` (in the body's frame): the
+ * nearest entry distance, 0 from inside one, or null when it passes through the gaps between them.
+ */
+export function rayPieces(origin: Vec3, dir: Vec3, bodyPos: Vec3, bodyQuat: Quat, pieces: readonly CargoPiece[]): number | null {
+  unrotate(bodyQuat, origin[0] - bodyPos[0], origin[1] - bodyPos[1], origin[2] - bodyPos[2], _rpO)
+  unrotate(bodyQuat, dir[0], dir[1], dir[2], _rpD)
+  let best = Infinity
+  for (let i = 0; i < pieces.length; i++) {
+    const p = pieces[i]!
+    const t = p.shape === 'box' ? rayObb(_rpO, _rpD, p.pos, p.quat, p.half) : rayCylinder(_rpO, _rpD, p.pos, p.quat, p.radius, p.halfHeight)
+    if (t !== null && t < best) best = t
+  }
+  return best === Infinity ? null : best
+}
+
+const kindPieces = new Map<string, readonly CargoPiece[] | null>()
+
+/**
+ * The pieces a beam meets on a body of a built-in kind at these half extents, as its collider has them
+ * (sim/bodyFactory.ts buildPalletShape, buildToteShape), or null for a body that is the box it looks like.
+ */
+export function cargoKindPieces(kind: number, hx: number, hy: number, hz: number): readonly CargoPiece[] | null {
+  if (kind !== CARGO_KIND_PALLET && kind !== CARGO_KIND_TOTE) return null
+  const key = `${kind}:${hx}:${hy}:${hz}`
+  let pieces = kindPieces.get(key)
+  if (pieces !== undefined) return pieces
+  const box = (x: number, y: number, z: number, half: Vec3): CargoPiece => ({ shape: 'box', pos: [x, y, z], quat: IDENTITY, half })
+  if (kind === CARGO_KIND_PALLET) {
+    const c = palletCollider(hx * 2, hz * 2, hy * 2)
+    const out: CargoPiece[] = [box(0, hy - c.deckThickness / 2, 0, [hx, c.deckThickness / 2, hz])]
+    for (const b of c.blocks) out.push(box(b.x, 0, b.z, [b.hx, hy, b.hz]))
+    for (const r of c.runners) {
+      out.push(r.along === 'z' ? box(r.at, -hy + r.thickness / 2, 0, [r.halfWidth, r.thickness / 2, hz]) : box(0, -hy + r.thickness / 2, r.at, [hx, r.thickness / 2, r.halfWidth]))
+    }
+    pieces = out
+  } else {
+    pieces = toteCollider(hx * 2, hy * 2, hz * 2).map((p) => box(p.center[0], p.center[1], p.center[2], [p.half[0], p.half[1], p.half[2]]))
+  }
+  if (kindPieces.size > 256) kindPieces.clear() // sizes a run uses are few; never let a sweep of sizes grow it
+  kindPieces.set(key, pieces)
+  return pieces
+}
+
 // scratch tuples for castBeamFrame (no per-box garbage on the hot loop)
 const _cbPos: Vec3 = [0, 0, 0]
 const _cbQuat: Quat = [0, 0, 0, 1]
@@ -146,7 +252,12 @@ export function castBeamFrame(origin: Vec3, dir: Vec3, range: number, frame: Box
     _cbHalf[0] = frame.halfExtents[p3]!
     _cbHalf[1] = frame.halfExtents[p3 + 1]!
     _cbHalf[2] = frame.halfExtents[p3 + 2]!
-    const t = rayObb(origin, dir, _cbPos, _cbQuat, _cbHalf)
+    let t = rayObb(origin, dir, _cbPos, _cbQuat, _cbHalf)
+    if (t === null || t > range || t >= bestT) continue
+    // a pallet or a tote is cast against its pieces, as the running sim casts it (a part's own pieces are not in the
+    // frame, so a part-bodied body reads its bounding box here)
+    const pieces = cargoKindPieces(frame.kinds[i]!, _cbHalf[0], _cbHalf[1], _cbHalf[2])
+    if (pieces) t = rayPieces(origin, dir, _cbPos, _cbQuat, pieces)
     if (t !== null && t <= range && t < bestT) {
       bestT = t
       best = i

@@ -7,6 +7,7 @@ import type { CargoMarkValue, PartPackage } from '../core/parts/partPackage'
 import type { BehaviorInput } from './embeddedBehavior'
 import type { TravelCount } from './travelCount'
 import type { DeckCurve } from './deckCurve'
+import type { CargoPiece } from '../core/cargoBody'
 import type { BeamBounds, BeamEmitter } from './cargoSensing'
 import type { ConveyorEntry } from '../core/geometry/collisionShapes'
 import { packageRev } from '../core/parts/partRegistry'
@@ -82,6 +83,9 @@ export interface LiveBox {
   shapeKey?: string
   /** CARGO_CAP_* bits (core/frame.ts cargoCapsOf): what it is to the machines around it, read instead of its kind */
   caps: number
+  /** the pieces of its own shape a beam is cast against, in its frame (a pallet's deck, blocks and runners, a tote's
+   *  walls, a part's own pieces: core/beamCast.ts rayPieces), or null for a body that is the box it looks like */
+  pieces: readonly CargoPiece[] | null
   /** the slot of an assembly this piece fills (partPackage.ts AssemblyDecl), absent otherwise. On a fixed assembly,
    *  and in a fixture's hold slot, it is joined to the base's load, and this is cleared when it is taken out or the
    *  load apart. On a loose one it is its own body. */

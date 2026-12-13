@@ -195,13 +195,18 @@ const EYE_LENS_Z = 0.037
 const EYE_MOUNT_OUTWARD = 0.02
 /** ...and how far below the deck that mount seats it (its `yOffset`), so the housing clears the 0.15 m guard's top return */
 const EYE_MOUNT_DROP = 0.02
+/** how far the eye's lens stands over the sensor's origin (examples/parts/diffuse-sensor/part.js EMIT_Y) */
+const EYE_EMIT_Y = 0.1
 /**
- * Where a frame-mounted eye's beam crosses its bed, above the deck: the lens is 0.1 over the sensor's origin
- * (examples/parts/diffuse-sensor/part.js EMIT_Y), which the mount seats EYE_MOUNT_DROP under the deck. A pallet standing on
- * that deck's rollers is PALLET_SIZE[1] (0.135) deep, so the beam is always inside it, for any deck height:
- * the eye seats off the same deck the pallet rests on. demoScenes.test.ts pins it for the pallet line's eyes.
+ * Where a frame-mounted eye's beam crosses a pallet line's bed, above the deck. On the case line the mount seats the
+ * sensor EYE_MOUNT_DROP under the deck, so the beam runs just over the rollers, inside any case. On a pallet line the
+ * beam must cross the pallet's top slab: lower, a beam across the bed passes through the fork pockets between the
+ * blocks and reads clear between them, as a real eye does. It runs through the slab's middle (PALLET_POCKET_HEIGHT up
+ * to PALLET_SIZE[1]), so the eye seats a little above the deck; these lines are guardless, with no guard return to clear.
  */
-export const EYE_FRAME_BEAM_Y = 0.1 - EYE_MOUNT_DROP
+const PALLET_EYE_BEAM_Y = (PALLET_POCKET_HEIGHT + PALLET_SIZE[1]) / 2
+/** the pallet-line eyes' bracket height over the deck (their `bracketDrop` is its negative), so a snap keeps it */
+const PALLET_EYE_SEAT = PALLET_EYE_BEAM_Y - EYE_EMIT_Y
 /**
  * An eye on a floor stand, for an eye with no conveyor frame to bolt to (the turntable's, which slews; the layer eye
  * and the pallet-in-place eye, past a bed's end): a square galvanised post on a floor plate, the sensor's own bracket
@@ -2570,14 +2575,14 @@ export function createPlcDemoScene(): SceneJSON {
    * They are retro-reflective, the usual muting sensor: each one's reflector stands on the far side of the bed, at the
    * range a drag onto the rail fits (the bed plus the 20 mm stand-off at each edge).
    */
-  const mutingEyes = (at: [number, number, number], travel: [number, number], deck: number, bedWidth: number, outer: number, prefix: string, name: string): PartInstance[] => {
+  const mutingEyes = (at: [number, number, number], travel: [number, number], deck: number, bedWidth: number, outer: number, prefix: string, name: string, seat = -EYE_MOUNT_DROP): PartInstance[] => {
     const [tx, tz] = travel
     const [nx, nz] = [tz, -tx] // the side the eyes stand on
     const off = bedWidth / 2 + EYE_LENS_Z + EYE_MOUNT_OUTWARD
     const rot = Math.atan2(-nx, -nz) // local +Z (the beam) looks back across the deck
     return ([['A1', -outer], ['A2', -0.25]] as const).map(([pin, s]) =>
-      placeSdk('oip.diffuse-sensor', [at[0] + tx * s + nx * off, deck - EYE_MOUNT_DROP, at[2] + tz * s + nz * off], rot, `${name} muting ${pin}`, {
-        maxRange: bedWidth + 2 * EYE_MOUNT_OUTWARD, mode: 'retro', tag: `${prefix}Mute${pin}`,
+      placeSdk('oip.diffuse-sensor', [at[0] + tx * s + nx * off, deck + seat, at[2] + tz * s + nz * off], rot, `${name} muting ${pin}`, {
+        maxRange: bedWidth + 2 * EYE_MOUNT_OUTWARD, mode: 'retro', tag: `${prefix}Mute${pin}`, bracketDrop: -seat,
       }))
   }
   const casePos: [number, number, number] = [CELL_FENCE_WEST_X - CURTAIN_SETBACK, 0, (CELL_FENCE_RETURN_Z + CELL_FENCE_FAR_RETURN_Z) / 2]
@@ -2587,11 +2592,11 @@ export function createPlcDemoScene(): SceneJSON {
   const feedPos: [number, number, number] = [CELL_FENCE_WEST_X - CURTAIN_SETBACK, 0, C.palletZ]
   const feedCurtain = curtain(feedPos, Math.PI / 2,
     'Pallet infeed curtain', curtainWidth(INFEED_GAP_SOUTH_Z, INFEED_GAP_NORTH_Z), PALLET_INFEED_H, 'FeedCurtain', 'FeedMuted')
-  const feedEyes = mutingEyes(feedPos, [1, 0], PALLET_INFEED_H, PALLET_INFEED_W, 0.9, 'Feed', 'Pallet infeed')
+  const feedEyes = mutingEyes(feedPos, [1, 0], PALLET_INFEED_H, PALLET_INFEED_W, 0.9, 'Feed', 'Pallet infeed', PALLET_EYE_SEAT)
   const outPos: [number, number, number] = [PALLET_X, 0, CELL_NORTH_Z - CURTAIN_SETBACK]
   const outCurtain = curtain(outPos, 0,
     'Outfeed curtain', curtainWidth(OUTFEED_GAP_EAST_X, OUTFEED_GAP_WEST_X), PALLET_DECK_H, 'OutCurtain', 'OutMuted')
-  const outEyes = mutingEyes(outPos, [0, -1], PALLET_DECK_H, PALLET_LINE_W, 0.9, 'Out', 'Outfeed')
+  const outEyes = mutingEyes(outPos, [0, -1], PALLET_DECK_H, PALLET_LINE_W, 0.9, 'Out', 'Outfeed', PALLET_EYE_SEAT)
   // floor markings: a yellow border framing the cell, a green pallet-station box, and a hazard strip at the gate.
   // The border tracks the fence footprint rather than being its own rectangle - it is the painted line for the
   // same boundary, so if one moves and the other does not the cell reads as having two different edges. It is the
@@ -2706,10 +2711,10 @@ export function createPlcDemoScene(): SceneJSON {
   // Two are on their conveyors' frames, the way the pallet infeed's muting eyes are: the lane's and the off-deck
   // eye. This line runs guardless end to end (a pallet is rigid and self-tracking, so it needs no rail to hold it
   // square the way a carton does, and `leftGuard`/`rightGuard` would be 0.3 m collider walls down a lane a fork truck
-  // picks from), and the eye's bracket bolts to the frame's wall, not to a guard. A frame-seated beam runs only
-  // EYE_FRAME_BEAM_Y over the deck, through a 0.135 m pallet. That margin follows from the geometry, not tuning: the eye seats off the deck the pallet rests on, so no
-  // retune of the deck, the rollers or the truck can move one without the other (a lifted load rises 0.05 and still
-  // covers the beam, as it covered the stack's). Only loaded pallets run here, so the pallet means the load.
+  // picks from), and the eye's bracket bolts to the frame's wall, not to a guard. A frame-seated beam runs
+  // PALLET_EYE_BEAM_Y over the deck, through the pallet's top slab. That follows from the geometry, not tuning: the eye
+  // seats off the deck the pallet rests on, so no retune of the deck or the rollers can move one without the other.
+  // Only loaded pallets run here, so the pallet means the load.
   //
   // The turntable's eye stays on a floor stand (standEye): it cannot mount on the turntable, whose every link above
   // its legs turns with the deck, so anything on it would swing away exactly when the eye is meant to be the fixed
@@ -2732,16 +2737,16 @@ export function createPlcDemoScene(): SceneJSON {
   })
   // The lane's eye and the off-deck eye are on their conveyors' frames, the guardless rail the pallet infeed's muting
   // eyes bolt to, seated where a drag onto that rail puts them (EYE_MOUNT_*) and looking across the bed (the -z / -x
-  // side, away from the side a truck picks from). Their beams cross EYE_FRAME_BEAM_Y over the deck, inside any pallet
-  // standing on it: see EYE_FRAME_BEAM_Y. The lane eye's position along the lane is still LANE_EYE_X, which the
+  // side, away from the side a truck picks from). Their beams cross the top slab of any pallet standing on it: see
+  // PALLET_EYE_BEAM_Y. The lane eye's position along the lane is still LANE_EYE_X, which the
   // truck's pick is worked out from.
-  const laneEye = placeSdk('oip.diffuse-sensor', [LANE_EYE_X, PALLET_DECK_H - EYE_MOUNT_DROP, TURNTABLE_Z - PALLET_LINE_W / 2 - EYE_LENS_Z - EYE_MOUNT_OUTWARD], 0, 'Lane staged', {
-    maxRange: PALLET_LINE_W + 2 * EYE_MOUNT_OUTWARD, tag: 'LaneFull',
+  const laneEye = placeSdk('oip.diffuse-sensor', [LANE_EYE_X, PALLET_DECK_H + PALLET_EYE_SEAT, TURNTABLE_Z - PALLET_LINE_W / 2 - EYE_LENS_Z - EYE_MOUNT_OUTWARD], 0, 'Lane staged', {
+    maxRange: PALLET_LINE_W + 2 * EYE_MOUNT_OUTWARD, tag: 'LaneFull', bracketDrop: -PALLET_EYE_SEAT,
   })
   // off the build deck: just past its north end, on the west side (the arm works the east one). The load passing it
   // and clearing it is what lets the next empty pallet in, a whole route earlier than waiting for the turntable.
-  const loadOutEye = placeSdk('oip.diffuse-sensor', [palletX - PALLET_LINE_W / 2 - EYE_LENS_Z - EYE_MOUNT_OUTWARD, PALLET_DECK_H - EYE_MOUNT_DROP, deckEnd - 0.15], Math.PI / 2, 'Load off deck', {
-    maxRange: PALLET_LINE_W + 2 * EYE_MOUNT_OUTWARD, tag: 'LoadOut',
+  const loadOutEye = placeSdk('oip.diffuse-sensor', [palletX - PALLET_LINE_W / 2 - EYE_LENS_Z - EYE_MOUNT_OUTWARD, PALLET_DECK_H + PALLET_EYE_SEAT, deckEnd - 0.15], Math.PI / 2, 'Load off deck', {
+    maxRange: PALLET_LINE_W + 2 * EYE_MOUNT_OUTWARD, tag: 'LoadOut', bracketDrop: -PALLET_EYE_SEAT,
   })
 
   // The two trucks. A fork volume spans a loaded pallet, so each lifts the pallet and the stack riding on it as

@@ -1,7 +1,7 @@
 // Cargo sensing for SimWorld: sink zones (ctx.zone), sensor beams (ctx.sense) and the grippers' grab volumes,
 // read from the step's batched pose rows (index-aligned with CargoRegistry.boxes) when the build provides them.
 import type Jolt from 'jolt-physics'
-import { rayCapsuleY, rayObb } from '../core/beamCast'
+import { rayCapsuleY, rayObb, rayPieces } from '../core/beamCast'
 import type { FrameBeamHit } from '../core/frame'
 import type { ParamValue } from '../core/parts/partApi'
 import type { PartPackage } from '../core/parts/partPackage'
@@ -154,7 +154,10 @@ export function castBeamRows(
     s.half[0] = box.hx
     s.half[1] = box.hy
     s.half[2] = box.hz
-    const t = rayObb(origin, dir, s.pos, s.quat, s.half)
+    let t = rayObb(origin, dir, s.pos, s.quat, s.half)
+    if (t === null || t > range || t >= bestT) continue
+    // a body with gaps in its shape (a pallet's fork channels): the beam must meet one of its pieces
+    if (box.pieces) t = rayPieces(origin, dir, s.pos, s.quat, box.pieces)
     if (t !== null && t <= range && t < bestT) {
       bestT = t
       best = box

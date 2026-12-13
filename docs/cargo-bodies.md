@@ -14,7 +14,8 @@ duplicate it.
   one into a kind number (`CARGO_KIND_BOX` / `PALLET` / `TOTE`), half extents, colour, mass and attributes, and every
   consumer after that carries only those fields: a box shape, or the pallet's and tote's compounds
   (sim/cargoRegistry.ts `cargoShape`); one instanced batch for boxes and one per pallet footprint and tote size
-  (render/viewport/boxes.ts); sensing against each body's oriented box.
+  (render/viewport/boxes.ts); a beam is cast against the pallet's and the tote's own pieces (core/beamCast.ts
+  `cargoKindPieces`), so an eye at block height sees through a pallet's fork channels.
 - **A cargo part with its own body** is a `rig` with a `cargo` declaration (`CargoDecl` in core/parts/partPackage.ts:
   `friction`, `massParam`, `colorParam`). It is kind `CARGO_KIND_PART`.
 
@@ -53,8 +54,9 @@ duplicate it.
 - **Spawning and promotion:** a Spawner whose Product is such a part spawns it as its shape (sim/cargoFlow.ts
   `spawnProduct`). A pick of a part-bodied body reports its product, so selecting a spawned drum makes it a drum, not
   a box (editor/controller/liveCargo.ts `promotedAs`).
-- **Sensing** is unchanged: beams cast against the bounds as an oriented box, zones by centre. A beam on a drum reads
-  its bounding box, close enough for a beam across a conveyor.
+- **Sensing:** a beam is cast against the body's own pieces (core/beamCast.ts `rayPieces`): a beam past a drum's
+  round side misses it, and one through a gap between two pieces passes. The bounds, as an oriented box, are the cheap
+  test that comes first, so a beam meets the pieces only of a body it enters. Zones count by centre.
 
 Tests: src/sim/cargoBodies.test.ts (a drum on its side rolls several times as far as a box of its size slides, it
 stands on its end, one collider per shape, and the validation), src/sim/frameWire.test.ts, src/editor/controller/liveCargo.test.ts,

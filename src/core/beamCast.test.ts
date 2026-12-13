@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { castBeamFrame, castsCrossRows, changedCargoRows, rayAabb, rayCapsuleY, rayObb } from './beamCast'
+import { cargoKindPieces, castBeamFrame, castsCrossRows, changedCargoRows, rayAabb, rayCapsuleY, rayObb, rayPieces } from './beamCast'
+import type { CargoPiece } from './cargoBody'
 import type { BoxFrame } from './frame'
+import { CARGO_KIND_BOX, CARGO_KIND_PALLET } from './frame'
+import { palletCollider, PALLET_SIZE } from './pallet'
 import { qFromAxisAngle } from './rig/rigPose'
 import type { Quat } from './rig/rigPose'
 
@@ -145,5 +148,57 @@ describe('rayCapsuleY - a beam vs the pilot body', () => {
 
   it('returns 0 from inside', () => {
     expect(hit([3.1, 1.7, 0], [1, 0, 0])).toBe(0)
+  })
+})
+
+// A pallet's beam reading is its collider's: a photo-eye at block height sees the blocks and through the fork channels
+// between them, as a real one does. Cast against the bounding box it saw a solid wall.
+describe('a beam vs the pieces of a body with gaps', () => {
+  const [L, H, W] = PALLET_SIZE
+  const hx = L / 2, hy = H / 2, hz = W / 2
+  const c = palletCollider(L, W, H)
+  const blockTop = -hy + (H - c.deckThickness) // the pocket's ceiling, in the pallet's frame
+  const runnerTop = -hy + Math.max(...c.runners.map((r) => r.thickness))
+  const pocketY = (blockTop + runnerTop) / 2
+  const centre = c.blocks.find((b) => b.x === 0 && b.z === 0)!
+  const outer = Math.max(...c.blocks.map((b) => b.x))
+  const channelX = (centre.hx + (outer - c.blocks.find((b) => b.x === outer)!.hx)) / 2
+  const pallet = cargoKindPieces(CARGO_KIND_PALLET, hx, hy, hz)!
+  const nearFace = hz - Math.max(...c.blocks.filter((b) => b.x === 0).map((b) => b.z + b.hz))
+
+  it('a beam through a fork channel at block height passes, one at a block or the deck stops', () => {
+    // across the pallet along Z from 2 m out, the pallet at the origin
+    expect(rayPieces([channelX, pocketY, -2], [0, 0, 1], [0, 0, 0], [0, 0, 0, 1], pallet)).toBeNull()
+    expect(rayPieces([0, pocketY, -2], [0, 0, 1], [0, 0, 0], [0, 0, 0, 1], pallet)).toBeCloseTo(2 - hz + nearFace, 6)
+    expect(rayPieces([channelX, hy - c.deckThickness / 2, -2], [0, 0, 1], [0, 0, 0], [0, 0, 0, 1], pallet)).toBeCloseTo(2 - hz, 6)
+    // the bounding box alone saw the near face at every height
+    expect(rayObb([channelX, pocketY, -2], [0, 0, 1], [0, 0, 0], [0, 0, 0, 1], [hx, hy, hz])).toBeCloseTo(2 - hz, 6)
+  })
+
+  it('turned with the body: the pallet yawed a quarter turn shows its channels to a beam along X', () => {
+    const q = qFromAxisAngle([0, 1, 0], Math.PI / 2)
+    expect(rayPieces([-2, pocketY, channelX], [1, 0, 0], [0, 0, 0], q, pallet)).toBeNull()
+    expect(rayPieces([-2, pocketY, 0], [1, 0, 0], [0, 0, 0], q, pallet)).not.toBeNull()
+  })
+
+  it('a round piece is round: a beam past the corner of a drum\'s box misses it', () => {
+    const drum: CargoPiece[] = [{ shape: 'cylinder', radius: 0.3, halfHeight: 0.45, pos: [0, 0, 0], quat: [0, 0, 0, 1] }]
+    const d: [number, number, number] = [Math.SQRT1_2, 0, -Math.SQRT1_2]
+    // a diagonal beam through (0.27, 0.27): inside the drum's bounding box, 0.38 from its axis
+    const corner: [number, number, number] = [0.27 - 2 * d[0], 0, 0.27 - 2 * d[2]]
+    expect(rayObb(corner, d, [0, 0, 0], [0, 0, 0, 1], [0.3, 0.45, 0.3])).not.toBeNull()
+    expect(rayPieces(corner, d, [0, 0, 0], [0, 0, 0, 1], drum)).toBeNull()
+    // the same beam through its axis meets its side 0.3 short of the axis
+    expect(rayPieces([-2 * d[0], 0, -2 * d[2]], d, [0, 0, 0], [0, 0, 0, 1], drum)).toBeCloseTo(1.7, 6)
+    // and its flat end, looking down the axis
+    expect(rayPieces([0.1, 2, 0], [0, -1, 0], [0, 0, 0], [0, 0, 0, 1], drum)).toBeCloseTo(1.55, 6)
+  })
+
+  it('the stopped preview reads a pallet as the running sim does, and a box as its box', () => {
+    const f = frameOf([{ pos: [0, 0, 0], half: [hx, hy, hz] }])
+    f.kinds[0] = CARGO_KIND_PALLET
+    expect(castBeamFrame([channelX, pocketY, -2], [0, 0, 1], 5, f)).toBeNull()
+    f.kinds[0] = CARGO_KIND_BOX
+    expect(castBeamFrame([channelX, pocketY, -2], [0, 0, 1], 5, f)!.distance).toBeCloseTo(2 - hz, 5)
   })
 })
