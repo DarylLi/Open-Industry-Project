@@ -6,6 +6,7 @@
 import { isCargoPackage, magazineStockKey } from './parts/partPackage'
 import type { HoldsDecl, PartPackage, RigLink } from './parts/partPackage'
 import { getPackage } from './parts/partRegistry'
+import { visibleWhenHolds } from './packageParams'
 import { partFootprint } from './parts/partGeometry'
 import { arrayInstanceDeltas, copyGripName, parseCopyGripName, qApply, resolvedGrabZone, rigWorldPoses } from './rig/rigPose'
 import type { Quat, RigParams, Vec3 } from './rig/rigPose'
@@ -231,7 +232,9 @@ export function itemSize(packageId: string, params: SdkPartParams = {}): [number
 }
 
 /** The products a part's product params name, each with the settings stored beside it ({@link ParamSpec.settings}):
- *  what a spawner makes or a magazine holds. Its own values, else the defaults. */
+ *  what a spawner makes or a magazine holds. Its own values, else the defaults. A param of the part shown only while
+ *  that product is chosen, and named as one of the product's own params, sets it too: the box spawner's Box length,
+ *  width and height size the box it makes. */
 export function namedProducts(part: PartInstance, pkg: PartPackage): { id: string; params: SdkPartParams }[] {
   const own = (part.params ?? {}) as Record<string, unknown>
   const out: { id: string; params: SdkPartParams }[] = []
@@ -239,7 +242,14 @@ export function namedProducts(part: PartInstance, pkg: PartPackage): { id: strin
     if (spec.type !== 'string' || spec.product !== true) continue
     const v = own[key] ?? spec.default
     if (typeof v !== 'string' || !v || v === pkg.id) continue
-    out.push({ id: v, params: spec.settings ? productSettingsOf(own[spec.settings] ?? pkg.params[spec.settings]?.default) : {} })
+    const params: SdkPartParams = spec.settings ? productSettingsOf(own[spec.settings] ?? pkg.params[spec.settings]?.default) : {}
+    const productParams = getPackage(v)?.params ?? {}
+    for (const [k, s] of Object.entries(pkg.params)) {
+      if (s.visibleWhen?.param !== key || !visibleWhenHolds(s.visibleWhen, v) || !(k in productParams) || k in params) continue
+      const value = own[k] ?? s.default
+      if (typeof value === 'number' || typeof value === 'string' || typeof value === 'boolean') params[k] = value
+    }
+    out.push({ id: v, params })
   }
   return out
 }
