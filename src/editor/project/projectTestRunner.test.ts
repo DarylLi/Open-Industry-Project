@@ -1,4 +1,5 @@
 import initJolt from 'jolt-physics'
+import { readFileSync } from 'node:fs'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { registerPackage, unregisterPackage } from '../../core/parts/partRegistry'
 import { PROJECT_VERSION } from '../../core/project/project'
@@ -508,12 +509,15 @@ definePart({
     cmdTag: { type: 'tag', dir: 'in', stType: 'BOOL', default: 'Cmd' },
     echoTag: { type: 'tag', dir: 'out', stType: 'BOOL', default: 'Echoed' },
     speedTag: { type: 'tag', dir: 'in', stType: 'REAL', default: 'Speed' },
+    // a second sensor, blank unless a test wires it: always TRUE
+    readyTag: { type: 'tag', dir: 'out', stType: 'BOOL', default: '' },
   },
   // Raw is a fixed name, not a declared param: no fault can reach it, so it says what the device really received
   step(ctx) {
     const cmd = ctx.readTag(ctx.params.cmdTag) === true
     ctx.writeTag(ctx.params.echoTag, cmd)
     ctx.writeTag('Raw', cmd)
+    if (ctx.params.readyTag) ctx.writeTag(ctx.params.readyTag, true)
   },
 })
 `
@@ -716,6 +720,53 @@ describe('runProjectTest - device faults', () => {
     // a tag param left blank is not wired
     expect(() => runProjectTest(Jolt, faultyProject([faultyPart({ params: { cmdTag: '', speedTag: '' } } as Partial<SdkPart>)]), spec('d1'))).toThrow(/wires no tag/)
   })
+
+  it('param narrows a device fault to that one tag param of the part', () => {
+    registerPackage(faultyPackage(), true)
+    const parts = [faultyPart({ params: { readyTag: 'Ready' } } as Partial<SdkPart>)] as PartInstance[]
+    expect(resolveFaults(parts, [{ at: 0, part: 'd1', kind: 'sensorStuck', value: false }])[0]!.forced).toEqual({ Echoed: false, Ready: false })
+    expect(resolveFaults(parts, [{ at: 0, part: 'd1', param: 'readyTag', kind: 'sensorStuck', value: false }])[0]!.forced).toEqual({ Ready: false })
+    expect(resolveFaults(parts, [{ at: 0, part: 'd1', param: 'speedTag', kind: 'actuatorDead' }])[0]!.forced).toEqual({ Speed: 0 })
+  })
+
+  it('refuses a param the part does not declare, one of the wrong direction or type, and one left blank', () => {
+    registerPackage(faultyPackage(), true)
+    const parts = [faultyPart()] as PartInstance[]
+    expect(() => resolveFaults(parts, [{ at: 0, part: 'd1', param: 'eyeTag', kind: 'sensorStuck', value: true }])).toThrow(
+      /the part has no tag param "eyeTag" \(sensorStuck needs a BOOL tag param with dir 'out'; the part's are echoTag, readyTag\)/,
+    )
+    expect(() => resolveFaults(parts, [{ at: 0, part: 'd1', param: 'cmdTag', kind: 'sensorStuck', value: true }])).toThrow(/tag param "cmdTag" is not a BOOL tag param with dir 'out'/)
+    expect(() => resolveFaults(parts, [{ at: 0, part: 'd1', param: 'echoTag', kind: 'actuatorDead' }])).toThrow(/the part's are cmdTag, speedTag/)
+    expect(() => resolveFaults(parts, [{ at: 0, part: 'd1', param: 'readyTag', kind: 'sensorStuck', value: false }])).toThrow(/tag param "readyTag" is blank/)
+  })
+
+  it('a test input on a tag the part writes outranks the part, for the program and the checks, for the rest of the run', () => {
+    const result = runProjectTest(Jolt, faultyProject(), {
+      duration: 0.6,
+      inputs: [{ at: 0.2, tag: 'Echoed', value: true }], // the part keeps writing FALSE: nothing commands it
+      checks: [
+        { at: 0.1, tag: 'Seen', equals: false },
+        { from: 0.3, always: true, tag: 'Seen', equals: true },
+        { from: 0.3, always: true, tag: 'Echoed', equals: true },
+        { always: true, tag: 'Raw', equals: false },
+      ],
+    })
+    expect(result.checks.filter((c) => !c.ok).map((c) => c.detail)).toEqual([])
+  })
+
+  it('a stuck sensor named by param leaves the part\'s other sensors reading what they sense', () => {
+    const result = runProjectTest(Jolt, faultyProject([faultyPart({ params: { readyTag: 'Ready' } } as Partial<SdkPart>)]), {
+      duration: 0.6,
+      inputs: [{ at: 0.1, tag: 'Start', value: true }],
+      faults: [{ at: 0.2, part: 'd1', param: 'readyTag', kind: 'sensorStuck', value: false }],
+      checks: [
+        { at: 0.1, tag: 'Ready', equals: true },
+        { at: 0.4, tag: 'Ready', equals: false }, // the stuck one
+        { at: 0.4, tag: 'Seen', equals: true }, // the other sensor still reaches the program
+      ],
+    })
+    expect(result.checks.filter((c) => !c.ok).map((c) => c.detail)).toEqual([])
+  })
 })
 
 describe('runProjectTest - comms loss', () => {
@@ -902,5 +953,39 @@ describe('runProjectTest - passed and colour, against real physics', () => {
     expect(rows).toHaveLength(1)
     expect(rows[0]).toMatchObject({ part: 'c1', kind: 'box', color: '#e01010', colorName: 'red' })
     expect(rows[0]!.pos[1]).toBeLessThan(3)
+  })
+})
+
+// --- the shipped Spawner, under a program ---------------------------------------------------------------------------
+
+describe('runProjectTest - the Spawner under a program', () => {
+  const example = (dir: string) => {
+    const root = new URL(`../../../examples/parts/${dir}/`, import.meta.url)
+    const rig = JSON.parse(readFileSync(new URL('rig.json', root), 'utf8')) as { id: string; name: string; geometry: never }
+    return buildPackage({ id: rig.id, name: rig.name, geometry: rig.geometry }, readFileSync(new URL('behavior.ts', root), 'utf8'))
+  }
+  const spawnerProject = (program: string, params: Record<string, unknown>): ProjectJSON => ({
+    version: PROJECT_VERSION,
+    name: 'Feed',
+    packages: [example('box-spawner'), example('box')],
+    scene: {
+      version: SCENE_VERSION,
+      parts: [{ id: 'src', type: 'part', packageId: 'oip.box-spawner', position: [0, 2, 0], rotationY: 0, params: { runTag: 'Go', countTag: 'N', ...params } } as SdkPart],
+    },
+    stProgram: program,
+  })
+
+  it.each(['enable', 'interval'])('release=%s: a run tag the program drives FALSE spawns nothing, from the first step on', (release) => {
+    const result = runProjectTest(Jolt, spawnerProject('VAR_INPUT N : DINT; END_VAR\nVAR_OUTPUT Go : BOOL; END_VAR\nGo := FALSE;', { release }), {
+      duration: 0.5,
+      checks: [{ always: true, tag: 'N', equals: 0 }],
+    })
+    expect(result.checks.filter((c) => !c.ok).map((c) => c.detail)).toEqual([])
+    // and the same feed with the tag driven TRUE does spawn, so the check above is not vacuous
+    const fed = runProjectTest(Jolt, spawnerProject('VAR_INPUT N : DINT; END_VAR\nVAR_OUTPUT Go : BOOL; END_VAR\nGo := TRUE;', { release }), {
+      duration: 0.5,
+      checks: [{ eventually: true, tag: 'N', min: 1 }],
+    })
+    expect(fed.checks.filter((c) => !c.ok).map((c) => c.detail)).toEqual([])
   })
 })

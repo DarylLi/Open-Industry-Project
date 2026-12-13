@@ -311,6 +311,8 @@ everything works. Nobody can rehearse that half on site without breaking real eq
   { "at": 1, "until": 2.5, "part": "m1", "kind": "actuatorDead" },
   // the photo eye reads clear to the program from 4 s to the end, whatever it sees
   { "at": 4, "part": "pe1", "kind": "sensorStuck", "value": false },
+  // one eye of a part with several: only its eye3Tag reads clear, the part's other sensors still reach the program
+  { "at": 5, "part": "mdr", "param": "eye3Tag", "kind": "sensorStuck", "value": false },
   // the I/O network drops from 6 s to 7 s; the program's IoFault input reads true meanwhile
   { "at": 6, "until": 7, "kind": "commsLoss", "statusTag": "IoFault" },
   // the first box to reach the eye from 8 s stops dead there until 12 s
@@ -323,8 +325,8 @@ an input uses. The checks are the ordinary ones: a fault is a stimulus, not a ne
 
 | kind | the real failure | where it acts | what the program sees |
 |---|---|---|---|
-| `actuatorDead` | a tripped motor, a failed valve | PLC → part: the device's `dir: 'in'` tag params read false (BOOL) / 0 (numbers) | nothing - its outputs are what it wrote; only the missing feedback can tell it |
-| `sensorStuck` + `value` | a failed photo eye, a broken wire | part → PLC: the device's BOOL `dir: 'out'` tag params read `value` | the stuck value |
+| `actuatorDead` | a tripped motor, a failed valve | PLC → part: the device's `dir: 'in'` tag params (or the one `param`) read false (BOOL) / 0 (numbers) | nothing - its outputs are what it wrote; only the missing feedback can tell it |
+| `sensorStuck` + `value` | a failed photo eye, a broken wire | part → PLC: the device's BOOL `dir: 'out'` tag params (or the one `param`) read `value` | the stuck value |
 | `jam` + `zone` | a box caught at a merge, a transfer, a guide | the world: the first loose body whose centre is in `zone` stops dead where it stands; at `until` it is let go and moves on | nothing directly - only what its sensors see, as on a real line |
 | `commsLoss` | a remote I/O node or the network dropping | both ways, for one device (`part`) or every device (no `part`): what the PLC reads per `inputs`, what the devices receive per `outputs` | its inputs per `inputs`, and the `statusTag` bit if one is named |
 
@@ -355,6 +357,14 @@ reads them (the param's default when the scene leaves it unset). Renaming a tag 
 a part that speaks tags through anything else (a plain string param, a fixed name) cannot be faulted, and
 the run refuses the fault rather than letting it touch nothing. A fault that silently did nothing would make
 every check after it pass for the wrong reason. The same holds for an unknown part id, a tag param left blank, or a part whose declared comms switch is off.
+
+**`param` fails one tag of the device.** Without it, `actuatorDead` and `sensorStuck` act on every tag param of
+their kind on the part, which on a part with several sensors (a conveyor with an eye per zone, a machine with a
+chain switch and a bin switch) is the whole part failing, not one eye. `"param": "eye3Tag"` names the tag param by
+its key (the one `catalog` and the Inspector list), so it too survives a renamed tag. It must be a tag param the
+part declares, wired, and of the fault's kind: a BOOL `dir: 'out'` one for `sensorStuck`, a `dir: 'in'` one for
+`actuatorDead`. Anything else is refused, and the message lists the part's params that would do. A comms loss has
+no `param`: it drops the whole connection.
 
 **Faults apply last on their side of the PLC.** A fault is the wire itself failing, so it outranks both what
 the device does and what a test `input` writes to the same tag.
@@ -498,7 +508,11 @@ detections/state as tags, so it runs headless, and the runner wires:
   by name.
 
 **What a test input reaches.** An input is written into the tag table both sides read: the program sees it as an
-input, and the parts get it with the program's outputs (on a clash the input wins). But a part's command tag does not
+input, and the parts get it with the program's outputs (on a clash the input wins). An input on a tag a part writes
+(a sensor's `dir: 'out'` tag) outranks the part the same way: from its `at` the program and the checks read the
+input's value, whatever the part senses, until a later input on the tag replaces it. The tag never goes back to the
+part within the run, so it forces the signal for the rest of the run. To fail a sensor for a stretch and hand it back,
+use a `sensorStuck` fault with `until` (and `param` for one sensor of several). But a part's command tag does not
 follow just any value on the bus. The first-party parts read a tag that takes the device out of hand mode (a
 conveyor's or a box spawner's `runTag`; a diverter's, blade stop's or chain transfer's command; the params marked
 `autoWhenDriven`) only while the part's comms are on and the tag is driven, meaning it is an output of the attached

@@ -784,6 +784,8 @@ export function agentGuideMarkdown(doc: GuideDoc, opts?: { measure?: MeasureExte
     '  the program does about the missing feedback (a fault bit, the command dropped), not on the command itself.',
     '- `sensorStuck`: the device\'s BOOL `dir: "out"` tags read `value` to the program whatever it senses (a',
     '  failed photo eye, a broken wire). A check on that tag reads the stuck value, as the program does.',
+    '- Both act on every such tag of the part. `"param": "<tag param key>"` narrows one to a single tag param, to',
+    '  fail one eye of a part with several: `{ "at": 4, "part": "mdr", "param": "eye3Tag", "kind": "sensorStuck", "value": false }`.',
     '- `commsLoss`: the I/O connection drops, for one device (`part`) or all of them (no `part`). `outputs` is',
     '  what the devices receive and `inputs` what the program reads: `"off"` (the default) or `"hold"` (the last',
     '  value). `statusTag` names a program input that reads true while the link is down: the connection-fault',

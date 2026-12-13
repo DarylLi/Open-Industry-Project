@@ -55,6 +55,7 @@ export interface TestUse {
  *  - `actuatorDead`: the device never receives the PLC's commands (a tripped motor, a failed valve): its
  *    inputs read off (false / 0). The program still believes it commanded the device, which is exactly what
  *    a missing-feedback alarm has to catch.
+ *  Both act on every such tag of the device, or with `param` on that one tag param only (one eye of a part with six).
  *  - `commsLoss`: the I/O connection drops, to one device (`part`) or to all of them. Both directions fail at
  *    once, each to the fault state real I/O is configured with (see {@link CommsFaultMode}).
  *  - `jam`: the first loose cargo body inside `zone` while the fault is in effect stops dead where it stands
@@ -83,8 +84,8 @@ interface FaultWindow {
  * does not break the test.
  */
 export type TestFault =
-  | (FaultWindow & { kind: 'actuatorDead'; part: string })
-  | (FaultWindow & { kind: 'sensorStuck'; part: string; value: boolean })
+  | (FaultWindow & { kind: 'actuatorDead'; part: string; param?: string })
+  | (FaultWindow & { kind: 'sensorStuck'; part: string; value: boolean; param?: string })
   | (FaultWindow & {
       kind: 'commsLoss'
       /** the one device whose connection drops; omitted = every device (the network itself) */
@@ -103,9 +104,11 @@ export type TestFault =
       zone: Zone
     })
 
-/** A fault's name in messages and traces: `actuatorDead(m1)`, `commsLoss(all)`, `jam([4, 0, -0.5]..[5, 1, 0.5])`. */
+/** A fault's name in messages and traces: `actuatorDead(m1)`, `sensorStuck(mdr.eye3Tag)`, `commsLoss(all)`,
+ *  `jam([4, 0, -0.5]..[5, 1, 0.5])`. */
 export function describeFault(f: TestFault): string {
   if (f.kind === 'jam') return `jam(${fmtVec(f.zone.min)}..${fmtVec(f.zone.max)})`
+  if (f.kind !== 'commsLoss' && f.param !== undefined) return `${f.kind}(${f.part}.${f.param})`
   return `${f.kind}(${f.part ?? 'all'})`
 }
 
@@ -373,7 +376,7 @@ const POSE_AXES: readonly PoseAxis[] = ['x', 'y', 'z', 'yaw']
 const SPEC_KEYS = ['name', 'duration', 'scanMs', 'scene', 'inputs', 'uses', 'faults', 'checks'] as const
 const INPUT_KEYS = ['at', 'tag', 'value'] as const
 const USE_KEYS = ['at', 'part', 'link'] as const
-const FAULT_KEYS = ['at', 'until', 'kind', 'part', 'zone', 'value', 'inputs', 'outputs', 'statusTag'] as const
+const FAULT_KEYS = ['at', 'until', 'kind', 'part', 'param', 'zone', 'value', 'inputs', 'outputs', 'statusTag'] as const
 const CHECK_KEYS = [...SOURCE_KEYS, ...TEMPORAL_KEYS, 'from', 'until', 'within', ...PREDICATE_KEYS, 'tolerance'] as const
 
 /**
@@ -815,6 +818,13 @@ export function validateTestSpec(data: unknown): { ok: true; spec: TestSpec } | 
         // a stuck sensor reads a value, and which way it sticks is what the test is about; nothing else has a value
         if (r.kind === 'sensorStuck' && typeof r.value !== 'boolean') errors.push(`${at}.value must be true or false: what the stuck sensor reads`)
         if (r.kind !== 'sensorStuck' && r.value !== undefined) errors.push(`${at}.value is only for sensorStuck`)
+        // one tag param of the device; a comms loss drops the whole connection and a jam names no device
+        const oneTag = r.kind === 'sensorStuck' || r.kind === 'actuatorDead'
+        if (r.param !== undefined) {
+          if (!oneTag) errors.push(`${at}.param is only for sensorStuck and actuatorDead`)
+          else if (typeof r.param !== 'string' || r.param === '') errors.push(`${at}.param must be the key of one of the part's tag params`)
+        }
+        const param = oneTag && typeof r.param === 'string' ? { param: r.param } : {}
         for (const k of ['inputs', 'outputs'] as const) {
           if (r[k] === undefined) continue
           if (!comms) errors.push(`${at}.${k} is only for commsLoss`)
@@ -826,8 +836,8 @@ export function validateTestSpec(data: unknown): { ok: true; spec: TestSpec } | 
         }
         if (errors.length > before) return
         const window = { at: r.at as number, ...(r.until !== undefined ? { until: r.until as number } : {}) }
-        if (r.kind === 'sensorStuck') faults.push({ ...window, kind: 'sensorStuck', part: r.part as string, value: r.value as boolean })
-        else if (r.kind === 'actuatorDead') faults.push({ ...window, kind: 'actuatorDead', part: r.part as string })
+        if (r.kind === 'sensorStuck') faults.push({ ...window, kind: 'sensorStuck', part: r.part as string, ...param, value: r.value as boolean })
+        else if (r.kind === 'actuatorDead') faults.push({ ...window, kind: 'actuatorDead', part: r.part as string, ...param })
         else if (jam) faults.push({ ...window, kind: 'jam', zone: zone! })
         else
           faults.push({

@@ -145,6 +145,23 @@ describe('validateTestSpec - faults', () => {
     expect(errorsOf([{ at: 1, part: 'm1', kind: 'actuatorDead', value: false }]).join()).toMatch(/value is only for sensorStuck/)
   })
 
+  it('narrows a device fault to one tag param, and keeps param off the faults that name no device tag', () => {
+    const res = validateTestSpec({
+      ...base,
+      faults: [
+        { at: 1, part: 'mdr', param: 'eye3Tag', kind: 'sensorStuck', value: false },
+        { at: 1, part: 'mdr', param: 'runTag', kind: 'actuatorDead' },
+      ],
+    })
+    expect(res.ok && res.spec.faults).toEqual([
+      { at: 1, part: 'mdr', param: 'eye3Tag', kind: 'sensorStuck', value: false },
+      { at: 1, part: 'mdr', param: 'runTag', kind: 'actuatorDead' },
+    ])
+    expect(res.ok && res.spec.faults!.map(describeFault)).toEqual(['sensorStuck(mdr.eye3Tag)', 'actuatorDead(mdr.runTag)'])
+    expect(errorsOf([{ at: 1, part: 'm1', param: '', kind: 'actuatorDead' }]).join()).toMatch(/param must be the key of one of the part's tag params/)
+    expect(errorsOf([{ at: 1, part: 'rio1', param: 'x', kind: 'commsLoss' }]).join()).toMatch(/param is only for sensorStuck and actuatorDead/)
+  })
+
   it('rejects an unknown kind, a missing part, a negative time, and an until that is not after at', () => {
     expect(errorsOf([{ at: 1, part: 'm1', kind: 'meltdown' }]).join()).toMatch(/kind must be one of sensorStuck\/actuatorDead\/commsLoss\/jam/)
     expect(errorsOf([{ at: 1, part: '', kind: 'actuatorDead' }]).join()).toMatch(/part must be a part id/)

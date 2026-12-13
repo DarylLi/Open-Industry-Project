@@ -62,9 +62,10 @@ function prepareScene(project: ProjectJSON): { scene: SceneJSON; stProgram: stri
   }
 }
 
-/** One device's wired tag fields with their keys, read the way the sim reads them: the package defaults under the
- *  scene's params, an address in its one spelling. Null for a part that is not a device or has comms off. */
-function wiredFields(part: PartInstance): { key: string; section: 'VAR_INPUT' | 'VAR_OUTPUT' | null; type: string | null }[] | null {
+/** One device's tag fields with their keys, read the way the sim reads them: the package defaults under the
+ *  scene's params, an address in its one spelling. `key` is the tag, `''` for a field left blank; `param` is the tag
+ *  param's own key. Null for a part that is not a device or has comms off. */
+function wiredFields(part: PartInstance): { key: string; param: string; section: 'VAR_INPUT' | 'VAR_OUTPUT' | null; type: string | null }[] | null {
   const packageId = part.type === 'part' ? part.packageId : undefined
   const pkg = packageId ? getPackage(packageId) : undefined
   if (!pkg) return null
@@ -74,7 +75,7 @@ function wiredFields(part: PartInstance): { key: string; section: 'VAR_INPUT' | 
   const [device] = deviceTags([{ id: part.id, type: part.type, packageId, params }])
   if (device && !device.enabled) return null
   const keyOf = (v: string): string => (looksLikeAddress(v) ? (canonicalAddress(v) ?? v) : v)
-  return (device?.fields ?? []).filter((f) => f.value !== '').map((f) => ({ key: keyOf(f.value), section: f.section, type: f.type }))
+  return (device?.fields ?? []).map((f) => ({ key: f.value === '' ? '' : keyOf(f.value), param: f.key, section: f.section, type: f.type }))
 }
 
 const offValue = (type: string | null): TestValue => (type === 'BOOL' ? false : 0)
@@ -106,9 +107,23 @@ export function resolveFaults(parts: readonly PartInstance[], faults: readonly T
       fields = own
     } else fields = parts.flatMap((p) => wiredFields(p) ?? [])
 
+    // narrowed to one tag param: it must be one the part declares, wired, and of the kind the fault acts on
+    if (fault.kind !== 'commsLoss' && fault.param !== undefined) {
+      const fits = (f: (typeof fields)[number]): boolean => (fault.kind === 'sensorStuck' ? f.section === 'VAR_INPUT' && f.type === 'BOOL' : f.section === 'VAR_OUTPUT')
+      const what = fault.kind === 'sensorStuck' ? "a BOOL tag param with dir 'out'" : "a tag param with dir 'in'"
+      const candidates = fields.filter(fits).map((f) => f.param)
+      const listed = candidates.length > 0 ? `; the part's are ${candidates.join(', ')}` : '; the part has none'
+      const field = fields.find((f) => f.param === fault.param)
+      if (!field) throw new Error(`${at}: the part has no tag param "${fault.param}" (${fault.kind} needs ${what}${listed})`)
+      if (!fits(field)) throw new Error(`${at}: tag param "${fault.param}" is not ${what}, which ${fault.kind} acts on${listed}`)
+      if (field.key === '') throw new Error(`${at}: tag param "${fault.param}" is blank, so no tag of it reaches the program`)
+      fields = [field]
+    }
+
     const toPlc: Record<string, TestValue> = {}
     const toPart: Record<string, TestValue> = {}
     for (const f of fields) {
+      if (f.key === '') continue
       if (f.section === 'VAR_INPUT' && (fault.kind === 'commsLoss' || (fault.kind === 'sensorStuck' && f.type === 'BOOL'))) {
         toPlc[f.key] = fault.kind === 'sensorStuck' ? fault.value : offValue(f.type)
       }
