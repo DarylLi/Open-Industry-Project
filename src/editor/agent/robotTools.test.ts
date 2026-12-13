@@ -9,6 +9,7 @@ import { registerPackage, unregisterPackage } from '../../core/parts/partRegistr
 import type { PackageManifest } from '../../core/parts/partPackage'
 import { rigWorldPoses } from '../../core/rig/rigPose'
 import { robotKinematics, solveRobotIk } from '../../core/robot/robotIk'
+import { placedRobotOf, robotStartRow, solveRobotPoseFor } from '../../core/robot/robotPoseSolve'
 import { buildPackage } from '../../sim/buildPackage'
 
 const DIR = new URL('../../../examples/parts/six-axis-robot/', import.meta.url)
@@ -84,14 +85,11 @@ describe('agent robot tools', () => {
       expect(solved, JSON.stringify([out, around, high, solved.missMm, solved.note])).toMatchObject({ reached: true, configuration: 'kept' })
       expect(side(solved.row as number[])).toEqual(side(start))
     }
-    // close in and low, this configuration's elbow would bend past its limit: the answer says so instead of switching,
-    // and switches only when asked
+    // close in and low, this configuration's elbow would bend past its limit: the answer is another configuration,
+    // and says it changed for reach
     const close = at(1.0, -0.6, 0.4)
-    const refused = await ok(c, 'solve_robot_pose', { id: 'r1', target: close })
-    expect(refused.reached).toBe(false)
-    expect(refused.note).toMatch(/another configuration reaches it.*anyConfiguration: true/i)
-    const switched = await ok(c, 'solve_robot_pose', { id: 'r1', target: close, anyConfiguration: true })
-    expect(switched).toMatchObject({ reached: true, configuration: 'changed' })
+    const switched = await ok(c, 'solve_robot_pose', { id: 'r1', target: close })
+    expect(switched).toMatchObject({ reached: true, configuration: 'changed', changedFor: 'reach' })
     expect(side(switched.row as number[])).not.toEqual(side(start))
   })
 
@@ -102,6 +100,34 @@ describe('agent robot tools', () => {
     expect(far.note).toMatch(/not reachable/)
     const r = await callAgentTool(c, 'solve_robot_pose', { id: 'nope', target: [0, 0, 0] })
     expect(r.ok).toBe(false)
+  })
+})
+
+describe('the solver answers only a configuration that passes through nothing', () => {
+  const placed = () => placedRobotOf('r1', ROBOT, { position: AT, rotationY: TURN, params: {} })
+  const target: [number, number, number] = [AT[0] + 1.6 * Math.cos(TURN), 0.9, AT[2] - 1.6 * Math.sin(TURN)]
+  const side = (row: readonly number[]) => `${Math.sign(row[2]!)},${Math.sign(row[4]!)}`
+  const hit = ['"link_3" in belt\'s "guard" at waypoint 1']
+
+  it("keeps the start's configuration when it is clear", () => {
+    const solved = solveRobotPoseFor(placed(), { target, judge: () => [] })
+    expect(solved).toMatchObject({ reached: true, clear: true, configuration: 'kept' })
+    expect(solved.passesThrough).toBeUndefined()
+  })
+
+  it("leaves the start's configuration for a clear one when the start's passes through something, and says what it avoided", () => {
+    const r = placed()
+    const startSide = side(robotStartRow(r, undefined))
+    const solved = solveRobotPoseFor(r, { target, judge: (row) => (side(row) === startSide ? hit : []) })
+    expect(solved).toMatchObject({ reached: true, clear: true, configuration: 'changed', changedFor: 'clearance', avoided: hit })
+    expect(side(solved.row)).not.toBe(startSide)
+  })
+
+  it('fails when every configuration that reaches the point passes through something, naming what the least bad one hits', () => {
+    const r = placed()
+    const startSide = side(robotStartRow(r, undefined))
+    const solved = solveRobotPoseFor(r, { target, judge: (row) => (side(row) === startSide ? [...hit, 'another'] : hit) })
+    expect(solved).toMatchObject({ reached: true, clear: false, passesThrough: hit })
   })
 })
 

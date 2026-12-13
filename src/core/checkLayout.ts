@@ -36,6 +36,9 @@
 // The sixth: a fixed solid of one part standing in another's conveying lane, such as a pedestal placed over a
 // conveyor's edge (laneFindings). Cargo runs into it, and a run shows only a jam or a load turned askew.
 //
+// The seventh: a robot whose arm passes through another part's solids at rest, at a waypoint or on a move its jobs
+// make (robotFindings; core/robot/robotClearance.ts). The run drives an arm through a frame or a guard without a word.
+//
 // Not reported: `chain` and `edges` (peer relationships; one lone fence is not an error) and `surfaces` (the host
 // half needs no guest).
 //
@@ -57,6 +60,7 @@ import { resolvePartParams } from './parts/partScript'
 import { movedBy, restDecks } from './rig/rigDecks'
 import { qApply, type RigParams } from './rig/rigPose'
 import { rigSolids } from './rig/rigSolids'
+import { isRobot, robotClashes, ROBOT_LOAD } from './robot/robotClearance'
 import type { PartInstance, SdkPartParams } from './types'
 
 /**
@@ -90,8 +94,9 @@ export interface LayoutFinding {
    *  of a bed that takes end joins only, a spur (a warning). 'nearMiss': a conveyor stands close to mating another
    *  and is not mated (a warning). 'tilted': a conveyor is pitched or rolled, and its joins, guards and
    *  flow are worked out level (a warning). 'headOn': two conveyors mated end to end both discharge there (a
-   *  warning). 'inLane': a fixed solid stands in another part's conveying lane (a warning). */
-  kind: 'unseated' | 'column' | 'feed' | 'endJoinSide' | 'nearMiss' | 'tilted' | 'headOn' | 'inLane'
+   *  warning). 'inLane': a fixed solid stands in another part's conveying lane (a warning). 'robotClash': a robot's
+   *  arm passes through another part's solids where its taught motion takes it (a warning). */
+  kind: 'unseated' | 'column' | 'feed' | 'endJoinSide' | 'nearMiss' | 'tilted' | 'headOn' | 'inLane' | 'robotClash'
   /** 'error' fails the CLI; 'warning' is reported and does not (unless --strict) */
   severity: 'error' | 'warning'
   detail: string
@@ -271,6 +276,12 @@ function tagsOf(view: Readonly<Record<string, unknown>>, names: readonly string[
  * A part's own children/parent are not excluded: soft parenting follows a mount rather than replacing
  * it, so a mounted sensor is still expected to be geometrically near the thing it is parented to.
  */
+/** The size (x, height, z, m) of what a robot's grip carries: the tallest product of the lines it picks from, as
+ *  check-layout's robot check hangs it under the tool. Null when its jobs pick from no line that names a product. */
+export function robotLoadOf(parts: readonly PartInstance[], robotId: string): [number, number, number] | null {
+  return productReach(parts).carried(robotId)?.size ?? null
+}
+
 export function checkLayout(parts: readonly PartInstance[], options: LayoutCheckOptions = {}): LayoutFinding[] {
   const boxes: WorldBox[] = []
   for (const p of parts) {
@@ -298,7 +309,9 @@ export function checkLayout(parts: readonly PartInstance[], options: LayoutCheck
   findings.push(...endJoinSideFindings(parts))
   findings.push(...nearMissFindings(boxes))
   findings.push(...tiltFindings(parts))
-  findings.push(...laneFindings(parts, boxes))
+  const products = productReach(parts)
+  findings.push(...laneFindings(parts, boxes, products))
+  findings.push(...robotFindings(parts, products))
   if (options.drivenTags) findings.push(...feedFindings(parts, options.drivenTags, options.feedRunsWithoutBelt))
   return findings.sort((a, b) => a.partId.localeCompare(b.partId) || a.kind.localeCompare(b.kind))
 }
@@ -423,19 +436,22 @@ const LANE_STANDS = 0.05
 interface TallestProduct {
   id: string
   height: number
+  /** its size: x, height, z (m) */
+  size: [number, number, number]
 }
 
 /**
  * The tallest product named anywhere in the scene, and a lookup of the tallest one that reaches each conveying part.
  * A product reaches every part of the line its feed or magazine is on: the parts the line graph joins to it, through
  * conveyors, ports, robots and sinks. Products are what the parts' product params name (a spawner's, a magazine's),
- * at their stored settings. The lookup builds the line graph the first time it is asked.
+ * at their stored settings. The lookup builds the line graph the first time it is asked. `carried` is what a robot's
+ * grip takes: the tallest product of the lines it picks from.
  */
-function productReach(parts: readonly PartInstance[]): { tallest: number; of: (partId: string) => TallestProduct | null } {
-  const sizes = new Map<string, number | null>()
-  const heightOf = (id: string, params: SdkPartParams): number | null => {
+function productReach(parts: readonly PartInstance[]): { tallest: number; of: (partId: string) => TallestProduct | null; carried: (robotId: string) => TallestProduct | null } {
+  const sizes = new Map<string, [number, number, number] | null>()
+  const sizeOf = (id: string, params: SdkPartParams): [number, number, number] | null => {
     const key = `${id}\u0000${JSON.stringify(params)}`
-    if (!sizes.has(key)) sizes.set(key, itemSize(id, params)?.[1] ?? null)
+    if (!sizes.has(key)) sizes.set(key, itemSize(id, params))
     return sizes.get(key)!
   }
   const named = new Map<string, TallestProduct>()
@@ -445,42 +461,58 @@ function productReach(parts: readonly PartInstance[]): { tallest: number; of: (p
     const pkg = getPackage(p.packageId)
     if (!pkg) continue
     for (const product of namedProducts(p, pkg)) {
-      const height = heightOf(product.id, product.params)
+      const size = sizeOf(product.id, product.params)
+      const height = size?.[1] ?? null
       if (height === null || height <= (named.get(p.id)?.height ?? 0)) continue
-      named.set(p.id, { id: product.id, height })
+      named.set(p.id, { id: product.id, height, size: size! })
       tallest = Math.max(tallest, height)
     }
   }
-  let byPart: Map<string, TallestProduct> | null = null
-  const of = (partId: string): TallestProduct | null => {
-    if (!byPart) {
-      // the parts the line graph joins, as groups: what one feed makes reaches every part of its group
-      const up = new Map<string, string>()
-      const root = (id: string): string => {
-        let r = id
-        while (up.has(r) && up.get(r) !== r) r = up.get(r)!
-        up.set(id, r)
-        return r
-      }
-      for (const j of lineGraph(parts).joins) {
-        const a = root(j.from)
-        const b = root(j.to)
-        if (a !== b) up.set(a, b)
-      }
-      const byRoot = new Map<string, TallestProduct>()
-      for (const [id, t] of named) {
-        const r = root(id)
-        if (t.height > (byRoot.get(r)?.height ?? 0)) byRoot.set(r, t)
-      }
-      byPart = new Map()
-      for (const p of parts) {
-        const t = byRoot.get(root(p.id))
-        if (t) byPart.set(p.id, t)
-      }
+  let joins: ReturnType<typeof lineGraph>['joins'] | null = null
+  /** the tallest product per part, over groups of the joins `keep` admits: what one feed makes reaches its group */
+  const tallestBy = (keep: (j: (typeof joins & object)[number]) => boolean): Map<string, TallestProduct> => {
+    joins ??= lineGraph(parts).joins
+    const up = new Map<string, string>()
+    const root = (id: string): string => {
+      let r = id
+      while (up.has(r) && up.get(r) !== r) r = up.get(r)!
+      up.set(id, r)
+      return r
     }
-    return byPart.get(partId) ?? null
+    for (const j of joins) {
+      if (!keep(j)) continue
+      const a = root(j.from)
+      const b = root(j.to)
+      if (a !== b) up.set(a, b)
+    }
+    const byRoot = new Map<string, TallestProduct>()
+    for (const [id, t] of named) {
+      const r = root(id)
+      if (t.height > (byRoot.get(r)?.height ?? 0)) byRoot.set(r, t)
+    }
+    const out = new Map<string, TallestProduct>()
+    for (const p of parts) {
+      const t = byRoot.get(root(p.id))
+      if (t) out.set(p.id, t)
+    }
+    return out
   }
-  return { tallest, of }
+  let byPart: Map<string, TallestProduct> | null = null
+  const of = (partId: string): TallestProduct | null => (byPart ??= tallestBy(() => true)).get(partId) ?? null
+  // what a robot's grip takes: the products of the lines it picks from, without the joins robots make, or the line
+  // it places on would lend its own products (a pallet) to the one it picks from
+  let beforeRobots: Map<string, TallestProduct> | null = null
+  const carried = (robotId: string): TallestProduct | null => {
+    beforeRobots ??= tallestBy((j) => j.kind !== 'picks' && j.kind !== 'places')
+    let best: TallestProduct | null = null
+    for (const j of joins!) {
+      if (j.kind !== 'picks' || j.to !== robotId) continue
+      const t = beforeRobots.get(j.from)
+      if (t && t.height > (best?.height ?? 0)) best = t
+    }
+    return best
+  }
+  return { tallest, of, carried }
 }
 
 /** a part's pose taken without its tilt, which is level for every part this check reads */
@@ -527,10 +559,9 @@ const LANE_STEP = 0.05
  * seats onto a host (a sensor, a blade stop or a transfer seated in a bed declares that it belongs there), and what
  * {@link fixedSolids} leaves out.
  */
-function laneFindings(parts: readonly PartInstance[], boxes: readonly WorldBox[]): LayoutFinding[] {
+function laneFindings(parts: readonly PartInstance[], boxes: readonly WorldBox[], products: ReturnType<typeof productReach>): LayoutFinding[] {
   const boxOf = new Map(boxes.map((b) => [b.part.id, b]))
   const out: LayoutFinding[] = []
-  const products = productReach(parts)
   /** whether a solid starting `gap` above a lane's top stands in it: under LANE_STANDS always, and under the tallest
    *  product that reaches `host`. The line graph is built only when a solid hangs in between. */
   const blocks = (host: PartInstance, gap: number): boolean =>
@@ -643,6 +674,49 @@ function laneFindings(parts: readonly PartInstance[], boxes: readonly WorldBox[]
           : `its solid "${hit.link}" stands ${mm(hit.inset)} into the lane of ${hostName}${hit.deck ? ` (${hit.deck})` : ''} and ${mm(hit.top)} above its top: cargo riding that conveyor runs into it. Move it clear of the lane`,
       })
     }
+  }
+  return out
+}
+
+/**
+ * Every robot whose arm passes through another part's solids where its taught motion takes it: its idle pose, a
+ * waypoint, a pattern slot or a move between them (core/robot/robotClearance.ts), and every robot that carries its
+ * load through one: the tallest product of the lines it picks from, on the moves its jobs make while the grip is
+ * closed. One finding per robot, naming each part it hits with the first pose that does. The run drives
+ * the arm, and the load it holds, through the solid without a word, so only this check and a picture show it.
+ */
+function robotFindings(parts: readonly PartInstance[], products: ReturnType<typeof productReach>): LayoutFinding[] {
+  const out: LayoutFinding[] = []
+  for (const robot of parts) {
+    if (robot.type !== 'part' || !level(robot) || !isRobot(robot)) continue
+    // what reaches it on the line graph is what it carries
+    const clashes = robotClashes(robot, parts, products.carried(robot.id)?.size ?? null)
+    if (clashes.length === 0) continue
+    const byPart = new Map<string, typeof clashes>()
+    for (const c of clashes) {
+      const list = byPart.get(c.partId) ?? []
+      list.push(c)
+      byPart.set(c.partId, list)
+    }
+    const nameOf = (id: string): string => {
+      const p = parts.find((q) => q.id === id)
+      return typeof p?.name === 'string' && p.name !== '' ? `${p.name} (${id})` : id
+    }
+    const each = [...byPart].map(([id, list]) => {
+      const first = list[0]!
+      const poses = new Set(list.map((c) => c.where)).size
+      const who = first.link === ROBOT_LOAD ? 'the load it carries passes' : `its link "${first.link}" passes`
+      return `${who} through the solid "${first.solid}" of ${nameOf(id)} ${first.where}${poses > 1 ? ` (and in ${poses - 1} more ${poses - 1 === 1 ? 'pose' : 'poses'} of its motion)` : ''}`
+    })
+    const name = typeof robot.name === 'string' && robot.name !== '' ? robot.name : undefined
+    out.push({
+      partId: robot.id,
+      ...(name !== undefined ? { partName: name } : {}),
+      packageId: robot.packageId,
+      kind: 'robotClash',
+      severity: 'warning',
+      detail: `${each.join('; ')}. The run moves the arm and its load through it without stopping: move the robot clear, or teach a rest pose and waypoints that keep them out of it`,
+    })
   }
   return out
 }

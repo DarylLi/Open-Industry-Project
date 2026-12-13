@@ -256,14 +256,20 @@ Never hand-edit scene.json; these go through the same checks the editor does.
   its top, takes the nearest side. The `face` line of the report names the face it took (`top`, `+X`, `-X`, `+Z`,
   `-Z`, in the host's own axes). To put several devices on one side, give each a point beside that face, outside
   the host.
-- **`npm run solve-robot-pose -- <project-folder> <robotId> --at x,y,z [--free] [--yaw <deg>] [--from <n> | --start a,b,...] [--any-config] [--json]`**
+- **`npm run solve-robot-pose -- <project-folder> <robotId> --at x,y,z [--free] [--yaw <deg>] [--from <n> | --start a,b,...] [--waypoint <n>] [--json]`**
   - the joint row that puts a placed robot's grip point at a world point, by the MCP tool `solve_robot_pose`'s
-  solver (core/robot/robotPoseSolve.ts). The tool points straight down unless `--free`. The arm keeps the
-  configuration of its start: waypoint `--from`, a row given with `--start`, or the idle pose. Elbow up stays elbow
-  up and the wrist keeps its side, so `--start` with an elbow-up row teaches an elbow-up pose. Where that
-  configuration cannot reach the point it prints the closest pose and says whether another configuration reaches
-  it, which `--any-config` allows. Exit 1 when not reached. It writes nothing: put the row into `waypoints` with
+  solver (core/robot/robotPoseSolve.ts). The tool points straight down unless `--free`. It answers only an arm
+  configuration that passes through nothing, judged as `check-layout` judges a robot: the pose, and the moves the jobs
+  make into and out of waypoint `--waypoint` (default `--from`), with the load under the tool where a job carries
+  one. Of the clear ones it keeps its start's: waypoint `--from`, a row given with `--start`, or the idle pose. So
+  elbow up stays elbow up and the wrist keeps its side, and `--start` with an elbow-up row teaches an elbow-up pose,
+  unless that configuration cannot reach the point or passes through something; the report says which (`changedFor`
+  and `avoided` in `--json`). When every configuration that reaches the point passes through another part, it prints
+  the least bad with what it hits (`clear: false`, `passesThrough`) and exits 1: move the robot or the point. Exit 1
+  when not reached. It writes nothing: put the row into `waypoints` with
   `edit-part`. Without `--at` it prints where the grip point is for `--row`, waypoint `--from`, or every waypoint.
+  Each pose it prints is also checked against the other parts' solids, as `check-layout` checks a robot's motion: a
+  line beginning `!` names each arm link and the solid it stands in (`passesThrough` in `--json`).
 - **`npm run rename-tag -- <project-folder> <from> <to> [--pou <name>]`** - rename a PLC tag in the program files and
   every part wired to it, the PLC panel's rename. `--pou` names the POU that declares it (none = a top-level tag). A
   name that would collide is refused with the reason. Tests are not changed; it warns about each one that still
@@ -311,7 +317,15 @@ Never hand-edit scene.json; these go through the same checks the editor does.
   bodies and decks at a part's tilt, but a conveyor's joins, guards and flow are worked out level), and when a box spawner drops onto a belt the program starts and stops without being held
   with it by `conveyorId` + `keepSpacing`: boxes stack on the stopped belt. A spawner on a run tag of its own that drops
   On each enable is dispensing to order (a load put on a waiting pallet) and is left alone. It warns too when two conveyors are mated
-  end to end and both discharge there. It fails on a part whose product (a spawner's Product) is not a cargo part
+  end to end and both discharge there. It warns when a robot's arm passes through another part's solids (a conveyor's
+  deck, frame or guard) at its idle pose, at a waypoint, at a slot of its pattern or on a move its jobs make, sampled
+  so that no point of the arm or its load travels more than 2 cm between two samples wherever it comes near a solid
+  (src/core/robot/robotClearance.ts): the run moves an arm through a solid without stopping, so no test
+  shows it. The arm is the collision boxes of the links its joints move, or, for an arm with none (one drawn from a
+  model), a slim box from each joint to the next. On a move made while a job's grip is closed, the load hangs from the
+  grip point along the tool's approach: the tallest product of the lines the robot picks from (on the line graph,
+  without the robots' own joins), its plan a square of its longer side. A job's first move is taken from the idle
+  pose and from where each job ends; a Move by index is read at its base waypoint. It fails on a part whose product (a spawner's Product) is not a cargo part
   of the project, which would make nothing in a run and say nothing; `add-part`, `edit-part` and the agent door refuse
   such a value when it is written. `--graph` prints the line as a graph (src/core/flow/lineGraph.ts): one line a
   join, `from -> to` in the direction cargo travels, with its kind (`end`, `merge`, `divert`, `port <name>`,

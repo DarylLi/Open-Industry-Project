@@ -114,18 +114,26 @@ export interface RobotPoseAsk {
   target: Vec3
   /** point the tool straight down (default true) */
   down?: boolean
-  /** the row whose arm configuration is kept: a waypoint by index (`from`), or a row given outright (`start`).
-   *  Neither = the idle pose. */
+  /** the row the arm moves least from: a waypoint by index (`from`), or a row given outright (`start`). Neither =
+   *  the idle pose. */
   from?: number
   start?: readonly number[]
   /** which way the tool faces: its X axis heading, degrees counter-clockwise from world +X seen from above */
   yawDeg?: number
-  /** allow another configuration than the start's where that one cannot reach the point */
-  anyConfiguration?: boolean
+  /** what a row makes the robot pass through, one line each (robotClearance.ts rowClashJudge, for the waypoint the
+   *  row is for); empty = clear. With it, only a clear row is an answer */
+  judge?: (row: readonly number[]) => readonly string[]
 }
 
-/** Solve a pose for the grip point at `ask.target`, keeping the start's arm configuration (elbow up stays elbow up,
- *  the wrist keeps its side) unless `anyConfiguration` lets it change. */
+/**
+ * Solve a pose for the grip point at `ask.target`. Each arm configuration that reaches it is found (from the start,
+ * from each waypoint, and from the solver's spread of starts). With `ask.judge`, the answer is one that passes through
+ * nothing (the pose, and the moves its jobs make into and out of it): the start's configuration when it is clear (elbow
+ * up stays elbow up, the wrist keeps its side), else the clear one nearest the start. A flip swings the arm between
+ * waypoints, and the judge sees that swing. When every configuration that reaches the point passes through something,
+ * `clear` is false and the answer is the one that passes through least, with what it passes through, so the robot or
+ * the point can be moved. Not reached: the closest pose.
+ */
 export function solveRobotPoseFor(r: PlacedRobot, ask: RobotPoseAsk) {
   const down = ask.down ?? true
   if (down && !r.kin.approach) throw new RobotPoseError('this robot has no tool frame to point down: ask again with down false')
@@ -146,22 +154,57 @@ export function solveRobotPoseFor(r: PlacedRobot, ask: RobotPoseAsk) {
     ...(ask.yawDeg !== undefined && r.kin.approach ? { face: { link: r.kin.approach.link, axis: FACE_AXIS, toward: yawToLocal(r, ask.yawDeg) } } : {}),
   }
   const hits = (x: RobotIkResult): boolean => x.miss < IK_REACHED.miss && x.turn < IK_REACHED.turn
-  // the start's configuration first; another only when asked for, or to say whether one exists
   const kept = solveRobotIkKeeping(goal, starts[0]!)
-  const other = hits(kept) ? null : solveRobotIkFrom(goal, starts)
-  const otherReaches = other !== null && hits(other)
-  const switched = otherReaches && ask.anyConfiguration === true
-  const result = switched ? other : kept
-  const reached = hits(result)
+  const found = [kept, ...starts.slice(1).map((s) => solveRobotIkKeeping(goal, s)), solveRobotIkFrom(goal, starts)]
+  const joints = r.kin.joints.map((j) => j.name)
+  const travel = (x: RobotIkResult): number => joints.reduce((s, j) => s + ((x.values[j] ?? 0) - (starts[0]![j] ?? 0)) ** 2, 0)
+  // one entry per configuration found (rows equal to the hundredth are one)
+  const reaching = new Map<string, { result: RobotIkResult; row: number[]; travel: number; clashes: number; through: readonly string[] }>()
+  for (const x of found) {
+    if (!hits(x)) continue
+    const row = valuesToRow(r.kin, x.values)
+    const key = row.join(',')
+    if (!reaching.has(key)) reaching.set(key, { result: x, row, travel: travel(x), clashes: 0, through: [] })
+  }
+  const ranked = [...reaching.values()]
+  if (ask.judge) {
+    for (const c of ranked) {
+      c.through = ask.judge(c.row)
+      c.clashes = c.through.length
+    }
+  }
+  // the start's own configuration (the solve walked in from it) before any other that passes through as little:
+  // joint travel does not tell a configuration change, since a wrist flip can turn less than a base swing does
+  const keptEntry = hits(kept) ? reaching.get(valuesToRow(r.kin, kept.values).join(',')) : undefined
+  ranked.sort((a, b) => a.clashes - b.clashes || Number(b === keptEntry) - Number(a === keptEntry) || a.travel - b.travel)
+  const best = ranked[0]
+  // what the start would have given without the judge: its own configuration, else the nearest that reaches
+  const nearest = keptEntry ?? (ranked.length > 0 ? ranked.reduce((a, b) => (b.travel < a.travel ? b : a)) : undefined)
+  // not reached: the closest miss of the start's configuration and the spread's
+  const closest = (): RobotIkResult => {
+    const spread = found[found.length - 1]!
+    const score = (x: RobotIkResult): number => x.miss + x.turn * 0.1
+    return score(spread) < score(kept) ? spread : kept
+  }
+  const result = best ? best.result : closest()
+  const keptRow = hits(kept) ? valuesToRow(r.kin, kept.values).join(',') : null
+  const changed = best !== undefined && best.row.join(',') !== keptRow
   return {
     row: valuesToRow(r.kin, result.values),
     columns: robotRowColumns(r),
-    reached,
+    reached: best !== undefined,
     missMm: round(result.miss * 1000),
     ...(down ? { tiltDeg: round((result.turn * 180) / Math.PI) } : {}),
     ...toolAtValues(r, result.values),
-    ...(reached ? { configuration: switched ? ('changed' as const) : ('kept' as const) } : {}),
-    /** when not reached: whether another arm configuration than the start's reaches the point */
-    ...(reached ? {} : { otherConfigurationReaches: otherReaches }),
+    ...(best ? { configuration: changed ? ('changed' as const) : ('kept' as const) } : {}),
+    /** why the configuration changed: the start's cannot reach the point, or it passes through something */
+    ...(changed ? { changedFor: keptRow === null ? ('reach' as const) : ('clearance' as const) } : {}),
+    /** with a judge, when reached: whether the answer passes through nothing. False = no configuration that reaches
+     *  the point is clear, and this is not an answer to teach */
+    ...(best && ask.judge ? { clear: best.clashes === 0 } : {}),
+    /** what the answer passes through, when no clear configuration reaches the point */
+    ...(best && best.clashes > 0 ? { passesThrough: [...best.through] } : {}),
+    /** what the start's configuration would have passed through, when the answer left it for a clear one */
+    ...(best && nearest && nearest !== best && nearest.clashes > 0 ? { avoided: [...nearest.through] } : {}),
   }
 }

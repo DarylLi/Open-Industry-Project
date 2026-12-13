@@ -6,6 +6,8 @@ import { getPackage } from '../../core/parts/partRegistry'
 import { placedRobotOf, robotRowColumns, robotStartRow, robotToolAt, RobotPoseError, solveRobotPoseFor, type PlacedRobot } from '../../core/robot/robotPoseSolve'
 import type { Vec3 } from '../../core/rig/rigPose'
 import { robotKinematics } from '../../core/robot/robotIk'
+import { rowClashJudge, rowPassesThrough } from '../../core/robot/robotClearance'
+import { robotLoadOf } from '../../core/checkLayout'
 import type { SdkPart } from '../../core/types'
 import { AgentToolError, assertEditable, findPart, optBool, optNum, str, type AgentTool, type AgentToolContext } from './toolKit'
 import { addNewPart } from '../controller/partAuthoring'
@@ -28,6 +30,13 @@ function placedRobot({ store }: AgentToolContext, id: string): PlacedRobot {
   return asked(() => placedRobotOf(id, pkg, part as SdkPart))
 }
 
+/** what the arm passes through at `row`, as the answer's `passesThrough` (left out when clear) */
+function clearance({ store }: AgentToolContext, id: string, row: readonly number[]): { passesThrough?: string[] } {
+  const scene = store.getState().scene
+  const through = rowPassesThrough(findPart(scene, id), row, scene.parts)
+  return through.length > 0 ? { passesThrough: through } : {}
+}
+
 const vec = (args: Record<string, unknown>, key: string): Vec3 => {
   const v = args[key]
   if (!Array.isArray(v) || v.length !== 3 || !v.every((x) => typeof x === 'number' && Number.isFinite(x))) throw new AgentToolError(`${key} must be [x, y, z] in metres`)
@@ -42,9 +51,10 @@ export const solveRobotPose: AgentTool = {
     'then build `jobs` from them. By default the tool points straight down, as for a pick from above; `down: false` leaves its direction free. ' +
     '`yawDeg` also sets which way the tool faces, as `yawDeg` in the answer reads it: the heading of its X axis (the plate\'s length, the clamp\'s closing direction), degrees counter-clockwise seen from above from world +X (90 = -Z). ' +
     'A palletizer that lays a case turned a quarter from how it picked it sets the place yaw 90 from the pick\'s. A plate or clamp turned 180 is the same tool: if a joint runs short, try the yaw 180 off. Without it the tool faces however the nearest pose has it. ' +
-    'The arm stays in the configuration of the start (`from`, a waypoint index, else the idle pose): elbow up stays elbow up and the wrist keeps its side, so the poses of one job move smoothly between each other; start from a neighbouring waypoint. ' +
-    'Where that configuration cannot reach the point, the answer is reached false with the closest pose, and says whether another configuration reaches it; `anyConfiguration: true` allows the switch (the arm swings over to it between waypoints). ' +
-    'Answers `reached` (within 2 mm and 1°), the miss, and `configuration`: kept or changed. Nothing is changed.',
+    'It answers only a configuration that passes through nothing: its pose, and the moves the jobs make into and out of `waypoint` (default `from`), with the load under the tool where a job carries one, clear of every other part\'s solids. ' +
+    'Of the clear ones it keeps the start\'s (`from`, a waypoint index, else the idle pose): elbow up stays elbow up and the wrist keeps its side, unless that one cannot reach the point (`changedFor: reach`) or passes through something (`changedFor: clearance`, `avoided` saying what). ' +
+    'When no configuration that reaches the point is clear, `clear` is false, `passesThrough` says what the least bad one hits, and the row is not one to teach: move the robot, or the point. ' +
+    'Answers `reached` (within 2 mm and 1°), `clear`, the miss and `configuration`: kept or changed. Nothing is changed.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -53,7 +63,7 @@ export const solveRobotPose: AgentTool = {
       down: { type: 'boolean', description: 'point the tool straight down (default true)' },
       from: { type: 'number', description: 'the waypoint row to start from (default the idle pose)' },
       yawDeg: { type: 'number', description: 'which way the tool faces: its X axis heading, degrees counter-clockwise from world +X seen from above (default free)' },
-      anyConfiguration: { type: 'boolean', description: 'allow another arm configuration than the start\'s when that one cannot reach the point (default false)' },
+      waypoint: { type: 'number', description: 'the waypoint index the row is for, so the moves into and out of it are judged (default `from`; neither = the pose alone)' },
     },
     required: ['id', 'target'],
     additionalProperties: false,
@@ -61,17 +71,14 @@ export const solveRobotPose: AgentTool = {
   run: (ctx, args) => {
     const r = placedRobot(ctx, str(args, 'id'))
     const yawDeg = optNum(args, 'yawDeg')
-    const result = asked(() =>
-      solveRobotPoseFor(r, { target: vec(args, 'target'), down: optBool(args, 'down'), from: optNum(args, 'from'), yawDeg, anyConfiguration: optBool(args, 'anyConfiguration') }),
-    )
-    const { otherConfigurationReaches, ...answer } = result
-    if (result.reached) return answer
-    return {
-      ...answer,
-      note: otherConfigurationReaches
-        ? "not reachable in the start's arm configuration: this is its closest pose. Another configuration reaches it: call again with anyConfiguration: true (the arm swings over to it), or start from a waypoint nearer the point."
-        : 'not reachable as asked: this is the closest pose. Check the point is within reach, or try down: false or another starting waypoint.',
-    }
+    const from = optNum(args, 'from')
+    const scene = ctx.store.getState().scene
+    const robot = findPart(scene, str(args, 'id'))
+    const judge = rowClashJudge(robot, scene.parts, optNum(args, 'waypoint') ?? from, robotLoadOf(scene.parts, robot.id))
+    const result = asked(() => solveRobotPoseFor(r, { target: vec(args, 'target'), down: optBool(args, 'down'), from, yawDeg, judge }))
+    if (!result.reached) return { ...result, note: 'not reachable in any arm configuration: this is the closest pose. Check the point is within reach, or try down: false or another yaw.' }
+    if (result.clear === false) return { ...result, note: 'every arm configuration that reaches the point passes through another part (passesThrough): do not teach this row. Move the robot, or the point, and ask again.' }
+    return result
   },
 }
 
@@ -79,7 +86,8 @@ export const getRobotPose: AgentTool = {
   name: 'get_robot_pose',
   description:
     "Where a robot's grip point is in the scene for a joint row, and which way its tool points (`approach`, a world direction; `tiltFromDownDeg` 0 = straight down). " +
-    'Give `row` (degrees, millimetres for a sliding joint, in the waypoint columns), or `waypoint` (an index into its waypoints); neither = its idle pose. Nothing is changed.',
+    'Give `row` (degrees, millimetres for a sliding joint, in the waypoint columns), or `waypoint` (an index into its waypoints); neither = its idle pose. ' +
+    '`passesThrough` lists the solids of other parts the arm stands in at that pose. Nothing is changed.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -95,7 +103,7 @@ export const getRobotPose: AgentTool = {
     const given = args.row
     if (given !== undefined && (!Array.isArray(given) || !given.every((x) => typeof x === 'number' && Number.isFinite(x)))) throw new AgentToolError('row must be numbers')
     const row = Array.isArray(given) ? (given as number[]) : asked(() => robotStartRow(r, optNum(args, 'waypoint')))
-    return { row, columns: robotRowColumns(r), ...asked(() => robotToolAt(r, row)) }
+    return { row, columns: robotRowColumns(r), ...asked(() => robotToolAt(r, row)), ...clearance(ctx, str(args, 'id'), row) }
   },
 }
 
