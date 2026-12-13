@@ -111,6 +111,23 @@ describe("a robot's arm against the parts around it", () => {
     expect(f!.detail).toMatch(/moving from waypoint \d \((Pick|Place)\) to waypoint \d \((Pick|Place)\) in job 1/)
   })
 
+  // Pick and Place hold the grip point 1.4 m out, 110 degrees apart: a joint move swings it round the arc, through a
+  // conveyor half way round, and a straight line takes it along the chord, 0.8 m out at its middle, clear of it.
+  it('reads a straight-line move along its line, not the joint swing', () => {
+    const between = conveyor('between', [-0.8, 2.72, 1.15])
+    const jobs = (corner: number) => [[1, 1, 1, 0, 0], [1, 1, 2, corner, 0], [1, 1, 1, corner, 0]]
+    expect(clashes([place('oip.six-axis-robot', 'rb', [0, 0, 0], 0, { jobs: jobs(0) }), between])[0]!.detail).toContain('moving from waypoint 1 (Pick) to waypoint 2 (Place) in job 1')
+    expect(clashes([place('oip.six-axis-robot', 'rb', [0, 0, 0], 0, { jobs: jobs(2) }), between])).toEqual([])
+  })
+
+  it('says where a job asks for a straight line the arm cannot follow', () => {
+    // one yaw joint: its grip point can only go round a circle
+    const robot = place('user.slim-arm', 'arm', [0, 0, 0], 0, { pose: [[0]], waypoints: [[0], [90]], waypointNames: 'Pick\nPlace', jobs: [[1, 1, 0, 0, 0], [1, 1, 1, 2, 0]] })
+    const found = checkLayout([robot]).filter((x) => x.kind === 'robotLine')
+    expect(found).toHaveLength(1)
+    expect(found[0]!.detail).toMatch(/^job 1, step 2: the straight line from waypoint 0 \(Pick\) to waypoint 1 \(Place\) cannot be followed/)
+  })
+
   it('samples a move so close that a thin plate between two of its old 5° samples is still met', () => {
     // the arm swings 10° in yaw; a radial plate at 2.5°, 1.4 to 1.6 m out, stands 6 cm or more from its centre line at
     // both 0° and 5°, so sampling every 5° passed it. The plate's centre is 0.5 m up, the arm's height.
@@ -174,5 +191,34 @@ describe("a robot's arm against the parts around it", () => {
   it('passes the same swing with the grip open, or with a load short enough to clear', () => {
     expect(clashes(loadCell(false))).toEqual([])
     expect(clashes(loadCell(true, 0.06))).toEqual([])
+  })
+
+  // The pick conveyor runs on into a line that a feed of taller cargo also joins, downstream of the pick. That cargo
+  // never reaches the pick, so the robot never holds it.
+  it('carries only what flows into the part it picks from, not what joins the line after it', () => {
+    const cell = loadCell(true, 0.06)
+    const deck = GRIP - 0.06
+    const down = place('oip.roller-conveyor', 'down', [1.6, deck, 0], 0, { length: 1, width: 0.5, leftGuard: false, rightGuard: false })
+    const tall = place('oip.box-spawner', 'tallFeed', [1.9, deck + 0.2 + 0.1 + 0.05, 0], 0, { product: 'oip.box', length: 0.2, width: 0.2, height: 0.2 })
+    expect(clashes([...cell, down, tall])).toEqual([])
+    // the same taller feed upstream of the pick is carried, and its load meets the low conveyor
+    const up = place('oip.roller-conveyor', 'up', [-0.4, deck, 0], 0, { length: 1, width: 0.5, leftGuard: false, rightGuard: false })
+    const tallUp = place('oip.box-spawner', 'tallFeed', [-0.6, deck + 0.2 + 0.1 + 0.05, 0], 0, { product: 'oip.box', length: 0.2, width: 0.2, height: 0.2 })
+    expect(clashes([...cell, up, tallUp])[0]?.detail).toContain('the load it carries passes through')
+  })
+
+  // A robot taught in a cell with no feed yet: nothing reaches its pick, so its own payload is what it carries.
+  it('checks the payload a robot declares when no product reaches its pick, and a product over it when one does', () => {
+    const [robot, pickConv, , low] = loadCell(true)
+    expect(clashes([robot!, pickConv!, low!])).toEqual([])
+    const withPayload = { ...robot!, params: { ...robot!.params, payload: [[200, 200, 200]] } } as PartInstance
+    expect(clashes([withPayload, pickConv!, low!])[0]?.detail).toContain('the load it carries passes through')
+    // a payload with a column left 0 is no payload
+    const unset = { ...robot!, params: { ...robot!.params, payload: [[200, 0, 200]] } } as PartInstance
+    expect(clashes([unset, pickConv!, low!])).toEqual([])
+    // a short product reaching the pick wins over a tall declared payload
+    const [, , shortFeed] = loadCell(true, 0.06)
+    const shortCell = loadCell(true, 0.06)
+    expect(clashes([withPayload, shortCell[1]!, shortFeed!, shortCell[3]!])).toEqual([])
   })
 })

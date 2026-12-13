@@ -76,6 +76,7 @@ export const ROBOT_PARAMS = {
   blendDeg: 'number',
   lineSpeed: 'number',
   lineBlend: 'number',
+  payload: 'numberList',
   waypoints: 'numberList',
   waypointNames: 'string',
   blendWaypoints: 'numberList',

@@ -2220,6 +2220,10 @@ definePart({
   holds the tool's whole orientation along the line; one with fewer holds only the way the tool points.
 - It reads the part's params by fixed names, declared like any other params (the list is on `RobotController` in
   the SDK). Waypoints are in degrees for a revolute joint and millimetres for a prismatic one.
+- `payload` (one row: length, height, width in mm) is the size of what the grip carries. check-layout and Solve pose
+  hang it under the tool on every move made with the grip closed. When a product reaches the conveyor the robot picks
+  from, that product is checked instead, so the payload is what a robot taught before its line has a feed is checked
+  with. A 0 in any column sets none.
 - `robot: true` drives every joint that is not a servo, cosmetic or mimic, in rig order. An object names the `joints`
   (the waypoint columns), the `gripper` link a Grip step closes, a `lamp` lit while it holds, and a `gripJoint` (a
   finger) that opens and closes with the grip.

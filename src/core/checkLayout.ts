@@ -277,10 +277,19 @@ function tagsOf(view: Readonly<Record<string, unknown>>, names: readonly string[
  * A part's own children/parent are not excluded: soft parenting follows a mount rather than replacing
  * it, so a mounted sensor is still expected to be geometrically near the thing it is parented to.
  */
-/** The size (x, height, z, m) of what a robot's grip carries: the tallest product of the lines it picks from, as
- *  check-layout's robot check hangs it under the tool. Null when its jobs pick from no line that names a product. */
+/** The size (x, height, z, m) of what a robot's grip carries, as check-layout's robot check hangs it under the tool:
+ *  the tallest product of the lines it picks from, else the robot's own `payload` param. Null when neither names one. */
 export function robotLoadOf(parts: readonly PartInstance[], robotId: string): [number, number, number] | null {
-  return productReach(parts).carried(robotId)?.size ?? null
+  const robot = parts.find((p) => p.id === robotId)
+  return productReach(parts).carried(robotId)?.size ?? (robot ? robotPayload(robot) : null)
+}
+
+/** a robot's `payload` param as a size in m (x, height, z), or null when it sets none (any column 0) */
+function robotPayload(robot: PartInstance): [number, number, number] | null {
+  const raw = robot.type === 'part' ? (robot.params as Record<string, unknown> | undefined)?.payload : undefined
+  const row = Array.isArray(raw) && Array.isArray(raw[0]) ? (raw[0] as unknown[]) : null
+  if (!row || row.length < 3 || !row.slice(0, 3).every((v) => typeof v === 'number' && Number.isFinite(v) && v > 0)) return null
+  return [(row[0] as number) / 1000, (row[1] as number) / 1000, (row[2] as number) / 1000]
 }
 
 export function checkLayout(parts: readonly PartInstance[], options: LayoutCheckOptions = {}): LayoutFinding[] {
@@ -706,16 +715,16 @@ function laneFindings(parts: readonly PartInstance[], boxes: readonly WorldBox[]
 /**
  * Every robot whose arm passes through another part's solids where its taught motion takes it: its idle pose, a
  * waypoint, a pattern slot or a move between them (core/robot/robotClearance.ts), and every robot that carries its
- * load through one: the tallest product of the lines it picks from, on the moves its jobs make while the grip is
- * closed. One finding per robot, naming each part it hits with the first pose that does. The run drives
+ * load through one: the tallest product of the lines it picks from (its `payload` param when none reaches it), on the
+ * moves its jobs make while the grip is closed. One finding per robot, naming each part it hits with the first pose that does. The run drives
  * the arm, and the load it holds, through the solid without a word, so only this check and a picture show it.
  */
 function robotFindings(parts: readonly PartInstance[], products: ReturnType<typeof productReach>): LayoutFinding[] {
   const out: LayoutFinding[] = []
   for (const robot of parts) {
     if (robot.type !== 'part' || !level(robot) || !isRobot(robot)) continue
-    // what reaches it on the line graph is what it carries
-    const load = products.carried(robot.id)?.size ?? null
+    // what reaches it on the line graph is what it carries; with nothing reaching it, its declared payload
+    const load = products.carried(robot.id)?.size ?? robotPayload(robot)
     const clashes = robotClashes(robot, parts, load)
     const name = typeof robot.name === 'string' && robot.name !== '' ? robot.name : undefined
     const lines = robotUnfollowableLines(robot, load)
