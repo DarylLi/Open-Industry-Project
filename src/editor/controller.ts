@@ -1494,8 +1494,8 @@ export class EditorController {
    * session, which is opened on the first press at the authored state. `key` is the idleKey the device is posed
    * from; `open` builds its session. (internal - for controller/ modules)
    */
-  pressIdle(partId: string, key: string, open: () => IdleUseSession | null): void {
-    useOps.pressIdle(this.uses, this, partId, key, open)
+  pressIdle(partId: string, key: string, open: () => IdleUseSession | null, link?: string): void {
+    useOps.pressIdle(this.uses, this, partId, key, open, link)
   }
 
   /** Put an operated device back to its design (the Inspector's Reset): end its session and re-pose it. */

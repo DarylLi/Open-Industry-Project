@@ -665,6 +665,7 @@ export class SimWorld implements SimCore<BoxFrame> {
       inp.grips = b.heldGrips
       inp.gripWidths = b.heldWidths
       inp.used = used
+      inp.usedLinks = used && b.partId ? bus.usedLinks(b.partId) : undefined
       inp.conveyorSpeeds = conveyorSpeeds
       // A reactive part with nothing new to answer is not called, and its outputs stand (partSleep.ts)
       const sl = (b.sleep ??= newSleepState())
@@ -890,8 +891,8 @@ export class SimWorld implements SimCore<BoxFrame> {
   }
 
   /** C-interaction: register a pilot-mode "use" on a custom interactive part; ctx.used() reads true next tick. */
-  usePart(partId: string): void {
-    this.bus.use(partId)
+  usePart(partId: string, link?: string): void {
+    this.bus.use(partId, link)
   }
 
   /** Ask the magazine link `link` of a part for one item, as its behavior would (the node Inspector's Test). */

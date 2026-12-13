@@ -728,6 +728,8 @@ export interface IRenderView {
   pilotLookBox(): BoxPick | null
   /** placed part ids under the pilot crosshair within reach, nearest first (interact candidates) */
   pilotLookParts(): string[]
+  /** the rig link of `partId` under the pilot crosshair within reach, or null (which hand device a Use is on) */
+  pilotLookLink(partId: string): string | null
   /** the dock-door leaf (owning building id + leaf key) under the pilot crosshair within reach, or null */
   pilotLookDockLeaf(): { partId: string; leafKey: string } | null
   /** world hold point in front of the pilot camera for carried cargo, or null when not piloting */

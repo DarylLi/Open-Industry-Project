@@ -76,7 +76,7 @@ export type MainToWorker =
   // Behaviors read it as ctx.tagDriven to decide auto (tag-commanded) vs hand-operated mode.
   | { type: 'setDrivenTags'; tags: string[] }
   // C-interaction: a pilot-mode "use" on a custom interactive part; the worker pulses ctx.used() next tick.
-  | { type: 'usePart'; partId: string }
+  | { type: 'usePart'; partId: string; link?: string }
   | { type: 'dispense'; partId: string; link: string }
   // Attach a compiled-on-arrival ST program to the running world: the worker compiles the source and
   // interleaves its fixed-period scans between physics steps (PlcHost). The main thread validated the

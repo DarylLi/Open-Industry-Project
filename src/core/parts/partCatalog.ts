@@ -75,6 +75,8 @@ export interface CatalogEntry {
   params: CatalogParam[]
   interactive?: true
   useParam?: string
+  /** the links that are hand devices of their own, each with its hand-state param or true */
+  useLinks?: Record<string, string | true>
   /** connection kinds it snaps with: declared `snap` keys plus the inferred 'conveyor' end-mate tier */
   snap?: string[]
   frame: CatalogFrame
@@ -231,6 +233,7 @@ export function catalogEntry(pkg: PartPackage, args?: ParamArgs): CatalogEntry {
   if (pkg.conveyor) entry.conveyor = dataCopy(pkg.conveyor)
   if (pkg.interactive) entry.interactive = true
   if (pkg.useParam !== undefined) entry.useParam = pkg.useParam
+  if (pkg.useLinks !== undefined) entry.useLinks = dataCopy(pkg.useLinks)
   // Conveyor snapping is inferred, not declared: snapFeatures.ts routes anything isConveyorLike() into
   // snapConveyor() before it reads `pkg.snap`, so the conveyors that end-mate declare no `snap` block. Probe the
   // real predicate on a default-param instance instead of re-deriving the rule.

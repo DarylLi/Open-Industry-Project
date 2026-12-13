@@ -64,7 +64,7 @@ that document splits on load (docs/projects.md "Splitting an older project"), an
     { "at": 0.5, "tag": "StartPB", "value": false }
   ],
   "uses": [                   // optional: an operator uses a part (strikes an E-stop, opens a door), once at `at`
-    { "at": 12, "part": "estop1" }
+    { "at": 12, "part": "estop1" }   // "link": "<name>" presses one of the part's hand devices (useLinks)
   ],
   "checks": [
     { "at": 5,        "tag": "Conv1_Running", "equals": true },      // sampled at t=5
@@ -293,8 +293,11 @@ that toggles on Use is struck by one entry and released by a second:
 ]
 ```
 
-A use of a part that is not in the scene, or of one whose script never reads `ctx.used()`, stops the test as one
-that could not run. `shot-project --test` applies them on the way to its pictures.
+A part with several hand devices (`useLinks` in the part guide) takes the device's link, so the press is on that
+device only: `{ "at": 12, "part": "wrapper", "link": "Gate" }`.
+
+A use of a part that is not in the scene, of one whose script never reads `ctx.used()`, or of a link that is not
+one of the part's hand devices, stops the test as one that could not run. `shot-project --test` applies them on the way to its pictures.
 
 ## Faults
 

@@ -205,6 +205,10 @@ export function runProjectTest(
     if (!part) throw new Error(`uses[${i}]: no part "${u.part}" in the scene`)
     const pkg = part.type === 'part' && part.packageId ? getPackage(part.packageId) : undefined
     if (!pkg?.interactive) throw new Error(`uses[${i}]: part "${u.part}" does not answer Use (its script never reads ctx.used())`)
+    if (u.link !== undefined && !(pkg.useLinks && Object.prototype.hasOwnProperty.call(pkg.useLinks, u.link))) {
+      const has = Object.keys(pkg.useLinks ?? {})
+      throw new Error(`uses[${i}]: "${u.link}" is not a hand device of part "${u.part}" (${has.length > 0 ? `its useLinks are ${has.join(', ')}` : 'it declares no useLinks'})`)
+    }
   }
   // The scene's own step rate. It is the rate the editor's Play runs at, and a test
   // stepping at another one validates a different machine: sensors sampled coarser or finer, PLC
@@ -355,7 +359,10 @@ export function runProjectTest(
         overlay[inp.tag] = isTestText(inp.value) ? inp.value.text : inp.value
         plain = false
       }
-      while (useQueue.length > 0 && useQueue[0]!.at <= time + EPS) world.usePart(useQueue.shift()!.part)
+      while (useQueue.length > 0 && useQueue[0]!.at <= time + EPS) {
+        const u = useQueue.shift()!
+        world.usePart(u.part, u.link)
+      }
 
       // faults in effect this step, each side handed what it would read without them (a `hold` fault keeps that).
       // They are applied last on their side: a fault is the wire itself failing, so it outranks both what the device does

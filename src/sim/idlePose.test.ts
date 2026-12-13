@@ -211,6 +211,32 @@ describe('IdleUseSession', () => {
   const raise = (f: IdlePose) => f.joints.raise ?? 0
   const cap = (f: IdlePose) => f.subPoses.cap?.position?.[2] ?? 0
 
+  it('a press on a hand-device link works that device only', () => {
+    const TWO = `
+let gate = 0
+let lid = 0
+definePart({
+  interactive: true,
+  joints: ['gate', 'lid'],
+  useLinks: { gateLeaf: true, lidLeaf: true },
+  step(ctx) {
+    if (ctx.used('gateLeaf')) gate = 1 - gate
+    if (ctx.used('lidLeaf')) lid = 1 - lid
+    ctx.joints.gate = gate
+    ctx.joints.lid = lid
+  },
+})
+`
+    const u = IdleUseSession.open(TWO, {})!
+    u.press('lidLeaf')
+    play(u, 0.2)
+    expect(u.pose.joints).toMatchObject({ gate: 0, lid: 1 })
+    u.press('gateLeaf')
+    u.press()
+    play(u, 0.2)
+    expect(u.pose.joints).toMatchObject({ gate: 1, lid: 1 })
+  })
+
   it('a latching device sweeps out on a press and stays out; a second press brings it home, and that ends it', () => {
     const u = IdleUseSession.open(INTERACTIVE_DEVICE, { active: false })!
     expect(raise(u.pose)).toBeCloseTo(0, 5) // opened at the authored state: what was on screen

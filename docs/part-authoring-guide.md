@@ -1968,6 +1968,33 @@ or undoable, and collab peers don't see it):
 
 Your script needs nothing extra: each case is `ctx.used()` delivered to your behavior.
 
+### `useLinks`: a machine with several hand devices
+
+A machine often carries more than one device a person works by hand: an E-stop on its panel, a guard door, a bin
+lid. Name the links that are devices of their own, and each answers its own press:
+
+```js
+definePart({
+  interactive: true,
+  useLinks: { EStop: true, Gate: 'gateOpen' },
+  params: { gateOpen: { type: 'boolean', default: false, label: 'Gate open' } },
+  step(ctx) {
+    if (ctx.used('EStop')) struck = !struck
+    if (ctx.used('Gate')) open = !open
+    ctx.report('gateOpen', open)
+    // ...
+  },
+})
+```
+
+- A Use on one of these links (E on the link under the crosshair, C on the link under the pointer, a test's
+  `uses` entry with its `link`) reads `ctx.used('<link>')` on that step, and `ctx.used()` as well.
+- A Use anywhere else on the part reads only `ctx.used()`, so a part that declares no `useLinks` works as before.
+- Each value names the device's hand state, a boolean param with `useParam`'s rules (the state a run starts from,
+  reported by `step()`), or is `true` for a device with no state of its own, such as a momentary button.
+- Each key must be a link of the rig. The device keeps working inside the part: an E-stop struck on the machine
+  cuts the machine's own drives, as its safety circuit does, and reports its chain to the program.
+
 ### `setpointFor`: say which param an analog setpoint replaces
 
 `speedTag` doesn't gate a conveyor; it substitutes for `speed`. Once it names a tag, the Inspector's `speed` field

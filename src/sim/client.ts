@@ -520,10 +520,11 @@ export class SimClient {
     this.post({ type: 'setScanPeriod', periodSec })
   }
 
-  /** C-interaction: a pilot-mode "use" on a custom interactive part - the behavior reads ctx.used() next tick. */
-  usePart(partId: string): void {
+  /** C-interaction: a pilot-mode "use" on a custom interactive part - the behavior reads ctx.used() next tick, and
+   *  ctx.used(link) too when the press was on one of its hand-device links. */
+  usePart(partId: string, link?: string): void {
     if (!this._running) return
-    this.post({ type: 'usePart', partId })
+    this.post({ type: 'usePart', partId, ...(link !== undefined ? { link } : {}) })
   }
 
   /**

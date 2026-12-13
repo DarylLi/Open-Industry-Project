@@ -1204,6 +1204,9 @@ export interface PartPackage {
     /** The boolean param that is the device's hand state (declared `useParam`): the state a run starts from, set
      *  in the Inspector; Use never writes it, and step() reports its live value. Baked + validated at package build. */
     useParam?: string;
+    /** The links that are hand devices of their own (declared `useLinks`), each with its hand-state boolean param or
+     *  `true`: a Use on one reads `ctx.used('<link>')`. Baked + validated at package build. */
+    useLinks?: Record<string, string | true>;
     /** This part is a unit load product type (definePart `unit`): its children are one load. Baked from the behavior. */
     unit?: UnitLoadDecl;
     /** Declarative snap features - the connection geometry the editor's snap engine matches across parts (a device's

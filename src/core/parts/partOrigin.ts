@@ -45,7 +45,7 @@ const NOT_THE_PART = new Set(['format', 'origin', 'credit', 'sdk', 'basedOn', 'f
 // source is in the fingerprint already, so leaving them out loses nothing. Keeping them in would turn a build that
 // derives them differently into an "update" or an "edit" of every part. `snap` stays in: it lives in the manifest
 // and authors edit it, so a change to canonicalSnap's normalisation still moves fingerprints.
-const DERIVED = new Set(['params', 'interactive', 'useParam', 'unit'])
+const DERIVED = new Set(['params', 'interactive', 'useParam', 'useLinks', 'unit'])
 
 /** What every fingerprint written now starts with. A record without it was made by {@link storedPackageHash}. */
 const FINGERPRINT_SCHEME = 'v2:'

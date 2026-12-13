@@ -372,6 +372,29 @@ export function pilotLookParts(view: WalkHost): string[] {
 }
 
 /**
+ * The rig link of `partId` under the pilot crosshair within reach (the nearest link group, `userData.linkName`, above
+ * the mesh hit), or null: which of a part's hand devices a Use is on.
+ */
+export function pilotLookLink(view: WalkHost, partId: string): string | null {
+  for (const hit of pilotCrosshairHits(view)) {
+    if (hit.distance > PILOT_REACH) return null
+    let obj: Object3D | null = hit.object
+    let link: string | undefined
+    while (obj && obj !== view.partsGroup) {
+      if (link === undefined && typeof obj.userData.linkName === 'string') link = obj.userData.linkName
+      const id = obj.userData.partId
+      if (typeof id === 'string') {
+        if (view.hidden.has(id)) break
+        if (id === partId) return link ?? null
+        break
+      }
+      obj = obj.parent
+    }
+  }
+  return null
+}
+
+/**
  * The dock-door leaf under the pilot crosshair (its owning building id + leaf
  * key), or null. Each leaf's door panel is tagged `userData.dockLeaf`; aiming
  * at one panel toggles only that leaf. Only the

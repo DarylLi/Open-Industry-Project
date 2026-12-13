@@ -23,6 +23,8 @@ export class BehaviorBus {
   private drivenTags: Record<string, number | boolean | string> = {}
   // C-interaction: part ids "used" since the last tick; tickBehaviors delivers ctx.used()=true once, then clears.
   private readonly pendingUse = new Set<string>()
+  // the hand-device links pressed on each used part this tick (useLinks), when the press named one
+  private readonly pendingUseLinks = new Map<string, string[]>()
   /** parts asked for something from outside their inputs this tick (a magazine's Test): a waiting one is called */
   private readonly poked = new Set<string>()
   /** part id -> the conveyor's current commanded speed (m/s), for spawner interlocks. Kept
@@ -123,8 +125,17 @@ export class BehaviorBus {
   }
 
   /** C-interaction: register a "use" on a part; wasUsed reads true for it on the next tick */
-  use(partId: string): void {
+  use(partId: string, link?: string): void {
     this.pendingUse.add(partId)
+    if (link === undefined) return
+    const links = this.pendingUseLinks.get(partId)
+    if (!links) this.pendingUseLinks.set(partId, [link])
+    else if (!links.includes(link)) links.push(link)
+  }
+
+  /** the hand-device links pressed on this part this tick, or undefined */
+  usedLinks(partId: string): string[] | undefined {
+    return this.pendingUseLinks.get(partId)
   }
 
   /** was any part clicked for this tick? */
@@ -148,6 +159,7 @@ export class BehaviorBus {
   /** end of a tick: each "use" pulses ctx.used() for exactly the tick after the click */
   clearUses(): void {
     this.pendingUse.clear()
+    this.pendingUseLinks.clear()
     this.poked.clear()
   }
 

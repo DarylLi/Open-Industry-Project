@@ -439,6 +439,7 @@ function nullView(): IRenderView {
     setPilotActive() {},
     pilotLookBox: () => null,
     pilotLookParts: () => [],
+    pilotLookLink: () => null,
     pilotLookDockLeaf: () => null,
     pilotHoldPoint: () => null,
     setPilotSpeedLimit() {},

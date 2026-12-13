@@ -105,9 +105,26 @@ export function pilotInteract(p: PilotState, ec: PilotDeps): void {
   const usableId = pilotUsableUnderCrosshair(ec)
   if (!usableId) return
   // a custom interactive part's use goes to its worker behavior (ctx.used()) while the sim runs; stopped, to the
-  // device's live session (idleUsePart), exactly as the editor's C does. Never a scene param change.
-  if (ec.store.getState().running) ec.sim.usePart(usableId)
-  else idleUsePart(ec, usableId)
+  // device's live session (idleUsePart), exactly as the editor's C does. Never a scene param change. A press on one
+  // of the part's hand-device links (useLinks) says which.
+  const link = handDeviceLink(ec, usableId, ec.view.pilotLookLink(usableId))
+  if (ec.store.getState().running) ec.sim.usePart(usableId, link)
+  else idleUsePart(ec, usableId, link)
+}
+
+/** `link` when it is one of the part's hand devices (`useLinks`), else undefined: a Use on the part as a whole */
+function handDeviceLink(ec: Pick<PilotDeps, 'store'>, partId: string, link: string | null): string | undefined {
+  if (link === null) return undefined
+  const part = ec.store.getState().scene.parts.find((p) => p.id === partId)
+  if (part?.type !== 'part') return undefined
+  const links = getPackage((part as SdkPart).packageId)?.useLinks
+  return links && Object.prototype.hasOwnProperty.call(links, link) ? link : undefined
+}
+
+/** the hand-device link of `partId` under the mouse pointer, for the editor's C */
+function pointerUseLink(ec: EditorController, partId: string): string | undefined {
+  const at = ec.lastPointer
+  return at ? handDeviceLink(ec, partId, ec.view.pickRigLink(at.x, at.y, partId)) : undefined
 }
 
 /**
@@ -147,7 +164,7 @@ export function useSelection(p: PilotState, ec: EditorController): void {
         // only a part whose Use would otherwise take effect can be "dead because owned" (pilotUsable =
         // the author's interactive flag; a plain PLC actuator's C is inert in hand mode too)
         if (pilotUsable(part) && partUseInAuto(p, ec, id, s)) owned++
-        ec.sim.usePart(id)
+        ec.sim.usePart(id, pointerUseLink(ec, id))
       }
     }
     if (owned > 0) {
@@ -155,7 +172,7 @@ export function useSelection(p: PilotState, ec: EditorController): void {
     }
   } else {
     // stopped: no running behavior to receive ctx.used() - the device's live session takes it (idleUsePart)
-    for (const id of s.selectedIds) idleUsePart(ec, id)
+    for (const id of s.selectedIds) idleUsePart(ec, id, pointerUseLink(ec, id))
   }
 }
 
@@ -167,7 +184,7 @@ export function useSelection(p: PilotState, ec: EditorController): void {
  * Not for a part that is not an interactive custom part, or for a posable manipulator (those own their idle pose
  * via the `pose` param + teach gizmo, see refreshIdlePoses).
  */
-function idleUsePart(ec: PilotDeps, partId: string): void {
+function idleUsePart(ec: PilotDeps, partId: string, link?: string): void {
   const s = ec.store.getState()
   const part = s.scene.parts.find((p) => p.id === partId)
   if (part?.type !== 'part') return
@@ -178,7 +195,7 @@ function idleUsePart(ec: PilotDeps, partId: string): void {
   // starts from the pose on screen: a dispenser holding its authored stack, not parked under it
   const zones = pkg.holds && pkg.geometry.kind === 'rig' ? authoredZoneCounts(part as SdkPart, pkg, buildAuthoredCargoFrame(ec.editTargetViewScene(s).parts)) : undefined
   const params = ((part as SdkPart).params ?? {}) as Record<string, ParamValue>
-  ec.pressIdle(partId, idleKey(pkg.behavior, params, zones), () => IdleUseSession.open(pkg.behavior, params, zones, rigJointsJson(pkg.geometry), posableArraysJson(pkg.geometry)))
+  ec.pressIdle(partId, idleKey(pkg.behavior, params, zones), () => IdleUseSession.open(pkg.behavior, params, zones, rigJointsJson(pkg.geometry), posableArraysJson(pkg.geometry)), link)
 }
 
 /** how far from the hands a flex conveyor's control point can be and still be taken hold of, metres */

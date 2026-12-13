@@ -347,7 +347,7 @@ async function handle(msg: MainToWorker): Promise<void> {
     } else if (msg.type === 'dispense') {
       world?.dispense(msg.partId, msg.link)
     } else if (msg.type === 'usePart') {
-      world?.usePart(msg.partId) // C-interaction: pulse the part's ctx.used() next tick
+      world?.usePart(msg.partId, msg.link) // C-interaction: pulse the part's ctx.used() next tick
     } else if (msg.type === 'runProgram') {
       // attach (or live re-attach): compile here and scan in the step loop. The main thread already
       // compiled this source for validation, so a failure is a backstop - report it and stay detached.

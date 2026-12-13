@@ -247,7 +247,8 @@ export class IdleUseSession {
   private readonly rest: IdlePose
   private acc = 0
   private still = REST_TICKS // opened at the design, settled: nothing moves until a press
-  private queued = 0
+  // the presses waiting for a tick, each the hand-device link it was on (useLinks) or null for the part as a whole
+  private readonly queued: (string | null)[] = []
   private dead = false
 
   private constructor(
@@ -271,10 +272,11 @@ export class IdleUseSession {
     return new IdleUseSession(handle, start, zones)
   }
 
-  /** A Use: delivered as `ctx.used()` on the next tick, like the running sim delivers it. */
-  press(): void {
+  /** A Use: delivered as `ctx.used()` on the next tick, like the running sim delivers it, and as `ctx.used(link)`
+   *  when it was on one of the part's hand-device links. */
+  press(link?: string): void {
     if (this.dead) return
-    this.queued++
+    this.queued.push(link ?? null)
     this.still = 0
   }
 
@@ -290,9 +292,9 @@ export class IdleUseSession {
     let changed = false
     while (this.acc >= DT) {
       this.acc -= DT
-      const used = this.queued > 0
-      if (used) this.queued--
-      const out = stepDirect(this.handle, { used, ...(this.zones ? { zones: this.zones } : {}) }, DT)
+      const used = this.queued.length > 0
+      const link = used ? this.queued.shift() : null
+      const out = stepDirect(this.handle, { used, ...(link ? { usedLinks: [link] } : {}), ...(this.zones ? { zones: this.zones } : {}) }, DT)
       if (!out) {
         this.dead = true // a throwing behavior: hold the last good pose
         return changed
@@ -309,7 +311,7 @@ export class IdleUseSession {
 
   /** Nothing queued, and nothing has moved or changed its lamps for a while. */
   get settled(): boolean {
-    return this.dead || (this.queued === 0 && this.still >= STILL_TICKS)
+    return this.dead || (this.queued.length === 0 && this.still >= STILL_TICKS)
   }
 
   /**
@@ -318,7 +320,7 @@ export class IdleUseSession {
    * the device would still have done: a device that answers a press after a pause would lose the press.
    */
   get atRest(): boolean {
-    if (this.dead || this.queued > 0 || this.still < REST_TICKS) return false
+    if (this.dead || this.queued.length > 0 || this.still < REST_TICKS) return false
     const a = this.pose
     const b = this.rest
     return (

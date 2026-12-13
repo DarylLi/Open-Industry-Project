@@ -183,7 +183,7 @@ let sceneText, sceneParts, projectName, inputs = [], testDuration = null
       const { specs, ambiguous } = pickFolderTests(loaded, folder, opt.test, validateTestSpec)
       if (specs.length !== 1) usage(`--test "${opt.test}": ${specs.length === 0 ? 'no such test' : `matches ${specs.length} tests`}${ambiguous?.length ? ` (${ambiguous.join(', ')})` : ''}`)
       // the test's timeline: its tag inputs, and the parts an operator uses (`uses`), in time order
-      inputs = [...(specs[0].spec.inputs ?? []), ...(specs[0].spec.uses ?? []).map((u) => ({ at: u.at, use: u.part }))].sort((a, b) => a.at - b.at)
+      inputs = [...(specs[0].spec.inputs ?? []), ...(specs[0].spec.uses ?? []).map((u) => ({ at: u.at, use: u.part, ...(u.link ? { link: u.link } : {}) }))].sort((a, b) => a.at - b.at)
       testDuration = specs[0].spec.duration
     }
     const m = projectToScene(project)
@@ -471,7 +471,7 @@ try {
       for (; next < inputs.length && inputs[next].at <= now + 1e-9; next++) {
         const input = inputs[next]
         if (input.use !== undefined) {
-          await page.evaluate((id) => window.__oip.controller.sim.usePart(id), input.use)
+          await page.evaluate(([id, link]) => window.__oip.controller.sim.usePart(id, link), [input.use, input.link])
           continue
         }
         // An input stands until a later one for the same tag, as in test-project, so it is held and not written once:

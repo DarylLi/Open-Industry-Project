@@ -1947,6 +1947,10 @@ export class RenderView implements IRenderView, IRenderViewTestSurface {
     return viewPilot.pilotLookParts(this)
   }
 
+  pilotLookLink(partId: string): string | null {
+    return viewPilot.pilotLookLink(this, partId)
+  }
+
   pilotLookDockLeaf(): { partId: string; leafKey: string } | null {
     return viewPilot.pilotLookDockLeaf(this)
   }

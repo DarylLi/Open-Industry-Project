@@ -104,7 +104,7 @@ export function refreshIdlePoses(u: UseSessions, ec: UseSessionDeps, scene: Scen
   if (dropped) syncUsedIds(u, ec.store)
 }
 
-export function pressIdle(u: UseSessions, ec: UseSessionDeps, partId: string, key: string, open: () => IdleUseSession | null): void {
+export function pressIdle(u: UseSessions, ec: UseSessionDeps, partId: string, key: string, open: () => IdleUseSession | null, link?: string): void {
   const existing = u.sessions.get(partId)
   if (existing && existing.key !== key) dropUseSession(u, partId)
   let entry = u.sessions.get(partId)
@@ -115,7 +115,7 @@ export function pressIdle(u: UseSessions, ec: UseSessionDeps, partId: string, ke
     u.sessions.set(partId, entry)
     syncUsedIds(u, ec.store)
   }
-  entry.session.press()
+  entry.session.press(link)
 }
 
 export function resetUse(u: UseSessions, ec: UseSessionDeps, partId: string): void {

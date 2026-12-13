@@ -44,6 +44,8 @@ export interface TestInput {
 export interface TestUse {
   at: number
   part: string
+  /** one of the part's hand-device links (useLinks): the press is on that device, read as ctx.used('<link>') */
+  link?: string
 }
 
 /**
@@ -370,7 +372,7 @@ const FAULT_KINDS: readonly FaultKind[] = ['sensorStuck', 'actuatorDead', 'comms
 const POSE_AXES: readonly PoseAxis[] = ['x', 'y', 'z', 'yaw']
 const SPEC_KEYS = ['name', 'duration', 'scanMs', 'scene', 'inputs', 'uses', 'faults', 'checks'] as const
 const INPUT_KEYS = ['at', 'tag', 'value'] as const
-const USE_KEYS = ['at', 'part'] as const
+const USE_KEYS = ['at', 'part', 'link'] as const
 const FAULT_KEYS = ['at', 'until', 'kind', 'part', 'zone', 'value', 'inputs', 'outputs', 'statusTag'] as const
 const CHECK_KEYS = [...SOURCE_KEYS, ...TEMPORAL_KEYS, 'from', 'until', 'within', ...PREDICATE_KEYS, 'tolerance'] as const
 
@@ -772,7 +774,8 @@ export function validateTestSpec(data: unknown): { ok: true; spec: TestSpec } | 
         if (typeof r?.at !== 'number' || r.at < 0) errors.push(`uses[${i}].at must be a time ≥ 0`)
         else if (r.at >= duration) errors.push(`uses[${i}].at (${r.at}s) is not before the end of the run (duration ${duration}s)`)
         if (typeof r?.part !== 'string' || r.part === '') errors.push(`uses[${i}].part must be a part id`)
-        if (errors.length === 0) uses.push({ at: r.at as number, part: r.part as string })
+        if (r?.link !== undefined && (typeof r.link !== 'string' || r.link === '')) errors.push(`uses[${i}].link must be a link name`)
+        if (errors.length === 0) uses.push({ at: r.at as number, part: r.part as string, ...(typeof r.link === 'string' ? { link: r.link } : {}) })
       })
   }
 

@@ -184,6 +184,31 @@ describe('validatePart', () => {
     expect(res.diagnostics.some((d) => d.kind === 'package' && /useParam: names "active".*ctx\.report\('active'/.test(d.message))).toBe(true)
   })
 
+  it('bakes useLinks naming rig links, each with a reported boolean hand state or true', () => {
+    const twoDevices: PackageManifest = { ...deck, geometry: { ...deck.geometry, links: [...(deck.geometry as unknown as { links: [] }).links, { name: 'gate', shape: { kind: 'frame' }, offset: [0, 0, 0] }, { name: 'estop', shape: { kind: 'frame' }, offset: [0, 0, 0] }] } as PackageManifest['geometry'] }
+    const res = validatePart(twoDevices, `definePart({
+      interactive: true,
+      useLinks: { gate: 'gateOpen', estop: true },
+      params: { gateOpen: { type: 'boolean', default: false } },
+      step(ctx) { ctx.report('gateOpen', ctx.params.gateOpen !== ctx.used('gate')) },
+    })`)
+    expect(res.ok).toBe(true)
+    expect(res.package?.useLinks).toEqual({ gate: 'gateOpen', estop: true })
+    const bad = validatePart(twoDevices, `definePart({
+      interactive: true,
+      useLinks: { door: true, gate: 'gateOpen', estop: 'speed' },
+      params: { gateOpen: { type: 'boolean', default: false }, speed: { type: 'number', default: 1 } },
+      step(ctx) {},
+    })`)
+    expect(bad.ok).toBe(false)
+    const messages = bad.diagnostics.map((d) => d.message)
+    expect(messages).toContain('useLinks: "door" is not a rig link, so no press reaches it')
+    expect(messages.some((m) => /useLinks\.gate: names "gateOpen".*ctx\.report/.test(m))).toBe(true)
+    expect(messages.some((m) => /useLinks\.estop: must name a boolean param or be true/.test(m))).toBe(true)
+    const notInteractive = validatePart(twoDevices, `definePart({ useLinks: { estop: true }, step() {} })`)
+    expect(notInteractive.diagnostics).toContainEqual({ kind: 'package', message: 'useLinks: requires interactive: true' })
+  })
+
   it('rejects useParam without interactive: true', () => {
     const res = validatePart(deck, `definePart({
       useParam: 'active',

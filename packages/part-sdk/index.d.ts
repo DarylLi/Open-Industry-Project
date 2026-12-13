@@ -1089,8 +1089,11 @@ export interface PartContext<P extends ParamSchema = ParamSchema, J extends stri
      * interaction primitive (push buttons, switches). Requires `definePart({ interactive: true })` so the editor
      * offers the Use prompt + routes the click here. Edge-shaped: handle the press once (toggle a latch, pulse a
      * tag). Only fires while the sim runs (the behavior isn't ticking at idle). Deterministic given the inputs.
+     *
+     * With a link name, true only for a press on that link, one of the hand devices the part declares in `useLinks`
+     * (a machine's E-stop, its guard door, its bin lid). `used()` with no name is true for a press anywhere on the part.
      */
-    used(): boolean;
+    used(link?: string): boolean;
     /**
      * Ask a magazine link (a rig link with `magazine`) for one item: its first item is taken out the way the link
      * says and let go, and the rest move up. A request is counted, so two calls are two items, one after the other.
@@ -1884,6 +1887,14 @@ export interface PartDefinition<P extends ParamSchema = ParamSchema, J extends s
      * actually in (all validated when the package is built).
      */
     useParam?: string;
+    /**
+     * The links that are hand devices of their own, for a machine with several (an E-stop, a guard door and a bin lid
+     * on one model). A press on one of these links reads `ctx.used('<link>')` as well as `ctx.used()`, so each device
+     * answers its own press. Each value names that device's hand state, the boolean param a run starts it from, which
+     * `step()` must `ctx.report` as {@link useParam}'s is, or is `true` for a device with no state of its own (a
+     * momentary button). Requires `interactive: true`, and each key must be a link of the rig.
+     */
+    useLinks?: Record<string, string | true>;
     /**
      * Declare this part a unit load product type: a container whose children in the scene (a pallet and the cases on
      * it) are one load. Membership is exactly its children, as the author parented them; nothing is inferred. The

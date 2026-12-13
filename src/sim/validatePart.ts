@@ -152,6 +152,25 @@ export function validatePart(manifest: PackageManifest, behaviorSource: string):
       })
     else pkg.useParam = decl.useParam
   }
+  // hand-device links (useLinks): the links that are devices of their own, each with its hand state or `true`
+  if (decl.useLinks !== undefined) {
+    const links = decl.useLinks
+    const before = diagnostics.length
+    if (!decl.interactive) diagnostics.push({ kind: 'package', message: 'useLinks: requires interactive: true' })
+    else if (links === null || typeof links !== 'object' || Array.isArray(links) || Object.keys(links).length === 0)
+      diagnostics.push({ kind: 'package', message: 'useLinks: must map one or more link names to a boolean param or true' })
+    else {
+      for (const [link, state] of Object.entries(links)) {
+        if (!linkNames.has(link)) diagnostics.push({ kind: 'rig', message: `useLinks: "${link}" is not a rig link, so no press reaches it` })
+        if (state === true) continue
+        if (typeof state !== 'string' || params[state]?.type !== 'boolean')
+          diagnostics.push({ kind: 'package', message: `useLinks.${link}: must name a boolean param or be true (got ${JSON.stringify(state)})` })
+        else if (!reportsParam(behaviorSource, state))
+          diagnostics.push({ kind: 'package', message: `useLinks.${link}: names "${state}" as the hand state, so step() must also call ctx.report('${state}', <the state the device is in>)` })
+      }
+    }
+    if (diagnostics.length === before) pkg.useLinks = links
+  }
   // `setpointFor` promises the Inspector that a tag replaces a param, and the readout it drives is only as
   // truthful as the value behind it. The tag read is a fallback that replays the comms convention from the
   // outside and can drift from what `step` actually computed (a runTag gating to 0, a `reverse` flip, a

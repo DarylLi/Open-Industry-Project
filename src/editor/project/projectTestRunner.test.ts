@@ -602,6 +602,65 @@ describe('runProjectTest - an operator uses a part', () => {
   })
 })
 
+// A machine with two hand devices of its own: a press on each link works that device only.
+const TWO_DEVICES = `
+let struck = false
+let open = false
+definePart({
+  interactive: true,
+  useLinks: { estop: true, gate: true },
+  params: {
+    chainTag: { type: 'tag', dir: 'out', stType: 'BOOL', default: 'Chain' },
+    gateTag: { type: 'tag', dir: 'out', stType: 'BOOL', default: 'GateClosed' },
+  },
+  step(ctx) {
+    if (ctx.used('estop')) struck = !struck
+    if (ctx.used('gate')) open = !open
+    ctx.writeTag(ctx.params.chainTag, !struck)
+    ctx.writeTag(ctx.params.gateTag, !open)
+  },
+})
+`
+
+describe('runProjectTest - a part with several hand devices', () => {
+  afterEach(() => unregisterPackage('test.machine'))
+
+  function machineProject(): ProjectJSON {
+    const frame = (name: string) => ({ name, shape: { kind: 'frame' as const }, offset: [0, 0, 0] as [number, number, number] })
+    const pkg = buildPackage({ id: 'test.machine', name: 'Machine', geometry: { kind: 'rig', links: [frame('base'), frame('estop'), frame('gate')], joints: [] } }, TWO_DEVICES)
+    const part = { id: 'm1', type: 'part', packageId: 'test.machine', position: [0, 0, 0], rotationY: 0, params: {} } as SdkPart
+    return { version: PROJECT_VERSION, name: 'Machine', packages: [pkg], scene: { version: SCENE_VERSION, parts: [part] } }
+  }
+
+  it('a use on a link reaches only that device', () => {
+    const result = runProjectTest(Jolt, machineProject(), {
+      duration: 1,
+      uses: [
+        { at: 0.2, part: 'm1', link: 'gate' },
+        { at: 0.5, part: 'm1', link: 'estop' },
+        { at: 0.7, part: 'm1' },
+      ],
+      checks: [
+        { at: 0.1, tag: 'GateClosed', equals: true },
+        { at: 0.1, tag: 'Chain', equals: true },
+        { at: 0.4, tag: 'GateClosed', equals: false },
+        { at: 0.4, tag: 'Chain', equals: true },
+        { at: 0.6, tag: 'Chain', equals: false },
+        // a use on the part as a whole names no device, so neither changes
+        { at: 0.9, tag: 'GateClosed', equals: false },
+        { at: 0.9, tag: 'Chain', equals: false },
+      ],
+    })
+    expect(result.checks.filter((c) => !c.ok).map((c) => c.detail)).toEqual([])
+  })
+
+  it('refuses a link that is not one of the part\'s hand devices', () => {
+    expect(() => runProjectTest(Jolt, machineProject(), { duration: 1, uses: [{ at: 0.3, part: 'm1', link: 'base' }], checks: [{ at: 0.5, tag: 'Chain', equals: true }] })).toThrow(
+      'uses[0]: "base" is not a hand device of part "m1" (its useLinks are estop, gate)',
+    )
+  })
+})
+
 describe('runProjectTest - device faults', () => {
   afterEach(() => {
     unregisterPackage('test.faulty')

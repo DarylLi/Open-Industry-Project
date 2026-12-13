@@ -89,7 +89,7 @@ interface Instance {
    *  (ctx.zone's filter); weights = kg on each load-cell link (ctx.weight). */
   sensed: { beams: Record<string, BeamHit>; zones: Record<string, number>; zoneAges: Record<string, number>; zoneMarks: Record<string, Record<string, number>>; zoneMix: Record<string, ZoneMix>; weights: Record<string, number> }
   /** holder so step() can set the per-tick "used" flag that ctx.used() (a create-time closure) reads */
-  inUsed: { used: boolean }
+  inUsed: { used: boolean; links: readonly string[] }
   /** holder for the scene's live conveyor speeds (partId → commanded speed), so ctx.conveyorRunning(id) - the
    *  spawner interlock - reads whether a referenced conveyor is running. Reference-swapped each tick (not copied). */
   inConveyorSpeeds: { v: Record<string, number> }
@@ -304,6 +304,8 @@ export interface BehaviorInput {
   /** each holding gripper's load reach along its X (m), for the robot controller's grip joint; not part of ctx */
   gripWidths?: Record<string, number>
   used?: boolean
+  /** the hand-device links (useLinks) pressed this tick, with `used`; absent for a press on the part as a whole */
+  usedLinks?: string[]
   /** the scene's live conveyor speeds (partId → commanded m/s or arc omega), for ctx.conveyorRunning(id) - the
    *  spawner "pause when conveyor stopped" interlock. Absent when the scene has no conveyors. */
   conveyorSpeeds?: Record<string, number>
@@ -456,14 +458,14 @@ export function create(source: string, paramsJson = '{}', jointsJson?: string, a
       }
       return given
     })
-    const servoHandles: Record<string, Servo> = {}
-    for (const [name, ax] of servos) servoHandles[name] = servoHandle(ax)
     // a bit call on a REAL tag reads a set point of 0.4 as TRUE: it throws, naming the number call to use
     const realTags = realTagsOf(def.params, params)
     const bitOnReal = (name: string, call: string, use: string): void => {
       const real = realTags.get(tagKey(name))
       if (real) throw new Error(`${call}('${name}'): the param ${real.param} declares it ${real.stType}, and ${call} reads it as a bit. Use ctx.${use}`)
     }
+    const servoHandles: Record<string, Servo> = {}
+    for (const [name, ax] of servos) servoHandles[name] = servoHandle(ax)
     Object.freeze(servoHandles)
     const out = {
       sv: [0, 0, 0] as [number, number, number],
@@ -501,7 +503,7 @@ export function create(source: string, paramsJson = '{}', jointsJson?: string, a
       if (kind === 'box' || kind === 'pallet' || kind === 'tote') return mix?.kinds[kind] ?? null
       return undefined
     }
-    const inUsed = { used: false }
+    const inUsed: { used: boolean; links: readonly string[] } = { used: false, links: [] }
     const inConveyorSpeeds: { v: Record<string, number> } = { v: EMPTY_SPEEDS } // ref-swapped each tick from input
     // Persistent last-commanded pose, separate from `out` (which carries only this tick's commands). Declared
     // joints/grippers seed to their rest state (0 / open) so reading a declared name never returns undefined -
@@ -777,9 +779,9 @@ export function create(source: string, paramsJson = '{}', jointsJson?: string, a
         if (typeof zone === 'string' && zone && typeof part === 'string' && part) out.cargo.push({ op: 'become', zone, part })
       },
       readTag: (name: string) => {
+        bitOnReal(name, 'readTag', 'readNumber')
         return readBoolTag(tagsBox.cur[tagKey(name)])
       },
-        bitOnReal(name, 'readTag', 'readNumber')
       readText: (name: string) => {
         const v = tagsBox.cur[tagKey(name)]
         return typeof v === 'string' ? v : ''
@@ -827,16 +829,16 @@ export function create(source: string, paramsJson = '{}', jointsJson?: string, a
       // synchronous edge detection over the begin-of-tick tag tables (prev = last tick, cur = this tick).
       // No callbacks/refs - same value every part reads, so it stays deterministic + order-independent.
       rising: (name: string) => {
+        bitOnReal(name, 'rising', 'readNumber')
         const key = tagKey(name)
         return readBoolTag(tagsBox.cur[key]) && !readBoolTag(tagsBox.prev[key])
-        bitOnReal(name, 'rising', 'readNumber')
       },
       falling: (name: string) => {
+        bitOnReal(name, 'falling', 'readNumber')
         const key = tagKey(name)
         return !readBoolTag(tagsBox.cur[key]) && readBoolTag(tagsBox.prev[key])
-        bitOnReal(name, 'falling', 'readNumber')
       },
-      used: () => inUsed.used,
+      used: (link?: string) => (link === undefined ? inUsed.used : inUsed.links.includes(link)),
       dispense: (link: string) => {
         if (typeof link === 'string') magazineMap.get(link)?.request()
       },
@@ -956,7 +958,7 @@ export function requestDispense(handle: number, link: string): boolean {
 
 /** The joint/gripper names a part declared (definePart({ joints, grippers })) - for buildPackage to
  *  cross-check them against the rig geometry, making the typed-bag's "typo = error" promise true at build. */
-export function declarations(handle: number): { joints: string[]; grippers: string[]; lamps: string[]; servos: string[]; interactive: boolean; hasStep: boolean; hasBoth?: boolean; hasInit: boolean; useParam?: string; snap?: SnapSpec; unit?: UnitLoadDecl; robot?: RobotDecl } {
+export function declarations(handle: number): { joints: string[]; grippers: string[]; lamps: string[]; servos: string[]; interactive: boolean; hasStep: boolean; hasBoth?: boolean; hasInit: boolean; useParam?: string; useLinks?: Record<string, string | true>; snap?: SnapSpec; unit?: UnitLoadDecl; robot?: RobotDecl } {
   const inst = instances.get(handle)
   if (!inst) {
     fail(`oip-behavior: bad handle ${handle}`)
@@ -969,6 +971,7 @@ export function declarations(handle: number): { joints: string[]; grippers: stri
     return Array.isArray(c) ? c.filter((x): x is string => typeof x === 'string') : []
   }
   const useParam = hostCopy(def.useParam)
+  const useLinks = hostCopy(def.useLinks)
   const snap = hostCopy((def as { snap?: SnapSpec }).snap)
   const unit = hostCopy(def.unit)
   const robot = robotDeclOf(def.robot)
@@ -982,6 +985,7 @@ export function declarations(handle: number): { joints: string[]; grippers: stri
     hasBoth: typeof def.step === 'function' && typeof def.react === 'function',
     hasInit: typeof def.init === 'function',
     ...(useParam !== undefined ? { useParam } : {}),
+    ...(useLinks !== undefined ? { useLinks } : {}),
     ...(snap ? { snap } : {}),
     ...(unit ? { unit } : {}),
     ...(robot ? { robot } : {}),
@@ -1103,6 +1107,7 @@ export function stepDirect(handle: number, input: BehaviorInput, dt: number): Be
     }
     inst.heldWidths.v = input.gripWidths
     inst.inUsed.used = input.used === true
+    inst.inUsed.links = input.used === true && Array.isArray(input.usedLinks) ? input.usedLinks : []
     inst.inConveyorSpeeds.v = input.conveyorSpeeds ?? EMPTY_SPEEDS // ref-swap (host rebuilds the map once per tick)
     inst.out.sv[0] = inst.out.sv[1] = inst.out.sv[2] = 0
     inst.out.tags = {}
