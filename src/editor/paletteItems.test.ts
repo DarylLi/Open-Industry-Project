@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { matchedWord, rankPaletteItems, scoreMatch, type PaletteItem } from './paletteItems'
+import { matchedWord, parsePaletteQuery, rankPaletteItems, scoreMatch, type PaletteItem } from './paletteItems'
 
 function item(kind: PaletteItem['kind'], label: string, group = 'X'): PaletteItem {
   return {
@@ -91,7 +91,7 @@ describe('rankPaletteItems', () => {
   })
 
   it('finds a scene part by one of its tags and says which', () => {
-    const merge: PaletteItem = { ...item('part', 'Merge A', 'Scene'), findBy: ['Diverter', 'UL21_15_VFD'] }
+    const merge: PaletteItem = { ...item('part', 'Merge A', 'Scene'), findBy: ['Diverter'], tags: ['UL21_15_VFD'] }
     expect(rankPaletteItems([merge], 'ul21_15')).toHaveLength(1)
     expect(matchedWord(merge, 'ul21_15')).toBe('UL21_15_VFD')
     expect(matchedWord(merge, 'diverter')).toBe('Diverter')
@@ -144,6 +144,39 @@ describe('rankPaletteItems', () => {
     // 'Scene' is the parts group; a command literally called "Scene Tree" must win the query 'scene'
     const hits = rankPaletteItems([item('part', 'Diverter', 'Scene'), item('command', 'Scene Tree', 'View')], 'scene')
     expect(hits[0]!.label).toBe('Scene Tree')
+  })
+
+  describe('scopes', () => {
+    const merge: PaletteItem = { ...item('part', 'Merge A', 'Scene'), findBy: ['Diverter'], tags: ['Merge_Run'] }
+    const belt: PaletteItem = { ...item('part', 'Belt 1', 'Scene'), findBy: ['Belt Conveyor'], tags: [] }
+    const all = [item('command', 'Merge Parts'), merge, belt, item('catalog', 'Merge Conveyor')]
+
+    it('reads a leading prefix as the scope and searches the rest', () => {
+      expect(parsePaletteQuery('  @ merge ')).toEqual({ scope: { prefix: '@', kind: 'part' }, text: 'merge' })
+      expect(parsePaletteQuery('merge').scope).toBeNull()
+    })
+
+    it('> lists only commands', () => {
+      expect(rankPaletteItems(all, '>merge').map((h) => h.key)).toEqual(['command:Merge Parts'])
+    })
+
+    it('@ lists only scene parts, every one of them before anything is typed', () => {
+      expect(rankPaletteItems(all, '@merge').map((h) => h.key)).toEqual(['part:Merge A'])
+      expect(rankPaletteItems(all, '@').map((h) => h.key)).toEqual(['part:Merge A', 'part:Belt 1'])
+    })
+
+    it('# matches only tags, and lists only tagged parts before anything is typed', () => {
+      // "Merge" is in the part's name and in its tag; "diverter" is its type, which # does not search
+      expect(rankPaletteItems(all, '#merge_r').map((h) => h.key)).toEqual(['part:Merge A'])
+      expect(rankPaletteItems(all, '#diverter')).toEqual([])
+      expect(rankPaletteItems(all, '#').map((h) => h.key)).toEqual(['part:Merge A'])
+      expect(matchedWord(merge, '#merge')).toBe('Merge_Run')
+    })
+
+    it('a scope allows more than the mixed list cap of its kind', () => {
+      const parts = Array.from({ length: 30 }, (_, i) => item('part', `Belt ${i}`))
+      expect(rankPaletteItems(parts, '@belt', 8)).toHaveLength(30)
+    })
   })
 
   it('keeps a disabled command visible rather than filtering it out', () => {

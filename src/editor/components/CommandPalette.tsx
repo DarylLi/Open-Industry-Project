@@ -8,30 +8,27 @@
 //
 // It also finds things, not just actions (VS Code's Ctrl+P, Blender's F3): a part in the scene, which
 // it selects and frames, and a catalog part, which it starts placing. Otherwise both need the mouse
-// (the Scene tree's filter box, the catalog's tabs). The ranking that merges the three sources into
-// one list is in editor/paletteItems.ts; this component only renders and dispatches.
+// (the Scene tree's filter box, the catalog's tabs). The rows and what choosing one does are in
+// editor/paletteSources.ts, the ranking in editor/paletteItems.ts; this component only renders and dispatches.
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { dialogHost } from '../dialogHost'
-import { partDisplayNames, partTypeName } from '../../core/parts/partDisplayName'
-import { PART_DEFS } from '../../core/types'
-import { commandChord, commandDisabledReason, commandEnabled, groupLabel, runCommand, visibleCommands } from '../commands'
-import { DESKTOP_SHELL } from '../desktop/desktopMenuBridge'
-import { englishAlias, matchedWord, rankPaletteItems, type PaletteItem } from '../paletteItems'
+import { groupLabel } from '../commands'
+import { matchedWord, rankPaletteItems, type PaletteItem } from '../paletteItems'
 import { notePaletteUse, recentPaletteKeys } from '../paletteRecents'
-import { tagUses } from '../../core/parts/partDuplicate'
+import { PALETTE_SOURCES, paletteSourceOf, type PaletteContext, type PaletteSource } from '../paletteSources'
 import type { EditorController } from '../controller'
 import type { EditorState, EditorStore } from '../store/store'
-import { defineMessages, messageSource, t } from '../../core/i18n'
+import { defineMessages, t } from '../../core/i18n'
 
 const M = defineMessages('palette', {
   groupScene: 'Scene',
   groupParts: 'Parts',
-  place: 'place',
   title: 'Command palette',
   placeholder: 'Search commands, scene parts, catalog…',
   search: 'Search commands, scene parts and the catalog',
+  scopes: 'Type > for commands, @ for scene parts, # for tags',
   empty: 'Nothing matches',
 })
 
@@ -40,6 +37,35 @@ function groupChip(item: PaletteItem): string {
   if (item.kind === 'part') return t(M.groupScene)
   if (item.kind === 'catalog') return t(M.groupParts)
   return groupLabel(item.group)
+}
+
+/** each source's last inputs and rows, and the list they made, for one open palette */
+interface RowCache {
+  readonly bySource: Map<PaletteSource, { inputs: readonly unknown[]; rows: PaletteItem[] }>
+  all: PaletteItem[]
+}
+
+function sameInputs(a: readonly unknown[], b: readonly unknown[]): boolean {
+  return a.length === b.length && a.every((v, i) => v === b[i])
+}
+
+/**
+ * Every source's rows as one list. A source is rebuilt only when its inputs change, not per keystroke or per
+ * unrelated state change: a 300-part scene would otherwise re-derive its labels and tags on every character, and
+ * on every value update while a run plays. The list is the same array while no source changed, so the ranking
+ * memo holds.
+ */
+function paletteRows(cache: RowCache, ctx: PaletteContext): PaletteItem[] {
+  let changed = cache.all.length === 0
+  for (const source of PALETTE_SOURCES) {
+    const inputs = source.inputs(ctx.state)
+    const last = cache.bySource.get(source)
+    if (last && sameInputs(last.inputs, inputs)) continue
+    cache.bySource.set(source, { inputs, rows: source.rows(ctx) })
+    changed = true
+  }
+  if (changed) cache.all = PALETTE_SOURCES.flatMap((s) => cache.bySource.get(s)?.rows ?? [])
+  return cache.all
 }
 
 interface CommandPaletteProps {
@@ -55,79 +81,10 @@ export function CommandPalette({ store, state, controller, onClose }: CommandPal
   const listRef = useRef<HTMLDivElement>(null)
   // decided once, as it opens: focus moves into the palette, and must not move the palette with it
   const [host] = useState(dialogHost)
+  // per open palette, so a command's enablement is read fresh each time it opens
+  const [cache] = useState<RowCache>(() => ({ bySource: new Map(), all: [] }))
 
-  // The three sources as one list. Rebuilt when the scene or catalog changes, not per keystroke -
-  // a 300-part scene would otherwise re-derive its labels on every character.
-  const items = useMemo<PaletteItem[]>(() => {
-    const out: PaletteItem[] = []
-    for (const cmd of visibleCommands({ shell: DESKTOP_SHELL })) {
-      out.push({
-        key: `cmd:${cmd.id}`,
-        kind: 'command',
-        group: cmd.group,
-        label: cmd.label,
-        // the English label (commands.ts localizeCommand registers it under this id) still finds a translated command
-        alias: englishAlias(cmd.label, messageSource(`command.${cmd.id}.label`)),
-        findBy: cmd.findBy,
-        // in the shortcuts panel's notation (⌘ on a Mac), and the chord this surface binds (F5 is the menu's)
-        detail: commandChord(cmd),
-        disabled: !commandEnabled(cmd.id),
-        // why it is greyed, when the command can say (e.g. no folder picker on Safari/Firefox)
-        reason: commandDisabledReason(cmd.id) ?? undefined,
-        target: { kind: 'command', id: cmd.id },
-      })
-    }
-    // Part labels are not unique. `partDisplayName` numbers unnamed parts among their siblings, which
-    // is right in the tree (you can see the parent) and ambiguous in a flat list: the demo has seven
-    // parts called "Box 15", one per pallet stack. So each row carries where it lives, the way VS
-    // Code's Quick Open disambiguates same-named files by folder - without it, seven identical rows
-    // and Enter picks whichever came first in scene order.
-    const byId = new Map(state.scene.parts.map((p) => [p.id, p]))
-    // the tree's own labels, so what the palette calls a part is what the tree calls it. One pass: the
-    // single-part form scans the scene per call, which made this quadratic in the part count
-    const names = partDisplayNames(state.scene.parts)
-    for (const part of state.scene.parts) {
-      const parent = part.parent ? byId.get(part.parent) : undefined
-      const typeName = partTypeName(part)
-      out.push({
-        key: `part:${part.id}`,
-        kind: 'part',
-        group: 'Scene', // identity: groupChip renders the heading
-        label: names.get(part.id) ?? typeName,
-        detail: parent ? (names.get(parent.id) ?? partTypeName(parent)) : typeName,
-        // a renamed diverter is still found by "diverter", and a device by the tag a controls engineer knows it by
-        findBy: [typeName, ...tagUses(part).map((u) => u.tag)],
-        target: { kind: 'part', id: part.id },
-      })
-    }
-    // Placing is an edit, so the catalog rows are offered only where an edit is legal; otherwise a
-    // view-only visitor gets rows that silently do nothing.
-    if (!state.readOnly && !state.running) {
-      for (const [type, def] of Object.entries(PART_DEFS)) {
-        if (def.noCatalog) continue
-        out.push({
-          key: `cat:${type}`,
-          kind: 'catalog',
-          group: 'Parts', // identity: groupChip renders the heading
-          label: def.label,
-          detail: t(M.place),
-          target: { kind: 'catalog', type },
-        })
-      }
-      for (const pkg of [...state.bundledPackages, ...state.userPackages]) {
-        out.push({
-          key: `cat:pkg:${pkg.id}`,
-          kind: 'catalog',
-          group: 'Parts',
-          label: pkg.name,
-          detail: t(M.place),
-          target: { kind: 'catalog', type: 'part', packageId: pkg.id },
-        })
-      }
-    }
-    return out
-  }, [state.scene.parts, state.bundledPackages, state.userPackages, state.readOnly, state.running])
-
+  const items = paletteRows(cache, { store, state, controller })
   const hits = useMemo(() => rankPaletteItems(items, query, 8, recentPaletteKeys()), [items, query])
 
   useEffect(() => setActive(0), [query])
@@ -139,29 +96,9 @@ export function CommandPalette({ store, state, controller, onClose }: CommandPal
 
   const choose = (item: PaletteItem) => {
     if (item.disabled) return
-    const t = item.target
     notePaletteUse(item.key)
     onClose()
-    if (t.kind === 'command') {
-      runCommand(t.id)
-      return
-    }
-    if (t.kind === 'part') {
-      // still there? the list is a snapshot, and a delete can land between render and Enter
-      if (!state.scene.parts.some((p) => p.id === t.id)) return
-      store.selectMany([t.id])
-      controller?.view.focusOn([t.id])
-      return
-    }
-    // Catalog: enter click-to-place from the viewport centre, exactly as the catalog card's own
-    // keyboard activation does (Catalog.tsx keyboardPlace) - the part then follows the cursor until
-    // it is clicked down, so the palette never drops geometry somewhere the user did not look.
-    if (!controller) return
-    const rect = controller.container.getBoundingClientRect()
-    const cx = rect.left + rect.width / 2
-    const cy = rect.top + rect.height / 2
-    controller.beginCatalogPlace(t.type as Parameters<EditorController['beginCatalogPlace']>[0], cx, cy, t.packageId)
-    controller.endCatalogPlace(cx, cy, false)
+    paletteSourceOf(item.kind)?.choose(item.target, { store, state: store.getState(), controller })
   }
 
   const onKeyDown = (e: React.KeyboardEvent) => {
@@ -197,27 +134,28 @@ export function CommandPalette({ store, state, controller, onClose }: CommandPal
           aria-label={t(M.search)}
           onChange={(e) => setQuery(e.target.value)}
         />
+        {query === '' && <div className="palette-hint">{t(M.scopes)}</div>}
         <div className="palette-list" ref={listRef} role="listbox">
           {hits.map((item, i) => {
             const detail = matchedWord(item, query) ?? item.detail
             return (
-            <button
-              key={item.key}
-              type="button"
-              role="option"
-              aria-selected={i === active}
-              data-active={i === active}
-              data-kind={item.kind}
-              className={`palette-item${i === active ? ' active' : ''}`}
-              disabled={item.disabled}
-              title={item.reason}
-              onPointerEnter={() => setActive(i)}
-              onClick={() => choose(item)}
-            >
-              <span className="palette-group">{groupChip(item)}</span>
-              <span className="palette-label">{item.label}</span>
-              {detail && <span className="palette-chord">{detail}</span>}
-            </button>
+              <button
+                key={item.key}
+                type="button"
+                role="option"
+                aria-selected={i === active}
+                data-active={i === active}
+                data-kind={item.kind}
+                className={`palette-item${i === active ? ' active' : ''}`}
+                disabled={item.disabled}
+                title={item.reason}
+                onPointerEnter={() => setActive(i)}
+                onClick={() => choose(item)}
+              >
+                <span className="palette-group">{groupChip(item)}</span>
+                <span className="palette-label">{item.label}</span>
+                {detail && <span className="palette-chord">{detail}</span>}
+              </button>
             )
           })}
           {hits.length === 0 && <div className="palette-empty">{t(M.empty)}</div>}

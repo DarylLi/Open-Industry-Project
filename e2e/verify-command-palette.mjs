@@ -153,6 +153,30 @@ try {
         [...document.querySelectorAll('.palette-item[data-kind="part"]')].map((b) => b.querySelector('.palette-chord')?.textContent ?? ''),
       )
       check(`a part is found by its tag ("${tagged.tag}")`, tagRows.includes(tagged.tag), JSON.stringify(tagRows.slice(0, 4)))
+
+      // # narrows the search to tags: only parts, and each row shows the tag that found it
+      await qo.locator('.palette-input').fill(`#${tagged.tag}`, { force: true })
+      await qo.waitForTimeout(200)
+      const scoped = await rows()
+      const scopedChords = await qo.evaluate(() => [...document.querySelectorAll('.palette-item .palette-chord')].map((c) => c.textContent))
+      check('# lists only scene parts', scoped.length > 0 && scoped.every((r) => r.kind === 'part'), JSON.stringify(scoped.slice(0, 3)))
+      check('and shows the tag on the row', scopedChords[0] === tagged.tag, JSON.stringify(scopedChords.slice(0, 3)))
+
+      // > narrows to commands
+      await qo.locator('.palette-input').fill('>select', { force: true })
+      await qo.waitForTimeout(200)
+      const cmdRows = await rows()
+      check('> lists only commands', cmdRows.length > 0 && cmdRows.every((r) => r.kind === 'command'), JSON.stringify(cmdRows.slice(0, 3)))
+
+      // @ with nothing after it lists the scene, past the mixed list's eight-part cap
+      await qo.locator('.palette-input').fill('@', { force: true })
+      await qo.waitForTimeout(200)
+      const sceneRows = await rows()
+      check('@ lists scene parts, more than eight', sceneRows.length > 8 && sceneRows.every((r) => r.kind === 'part'), `${sceneRows.length} rows`)
+
+      await qo.locator('.palette-input').fill('', { force: true })
+      await qo.waitForTimeout(100)
+      check('the empty palette says what the prefixes do', (await qo.locator('.palette-hint').count()) === 1)
       await qo.keyboard.press('Escape')
       await waitQo(false)
     } else {
