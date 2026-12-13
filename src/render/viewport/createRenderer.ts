@@ -184,8 +184,8 @@ export async function createWebGPURenderer(): Promise<WebGPURenderer> {
   // pass). Watching the device makes that failure reportable: one deduped `[oip]` error, plus a
   // tally the e2e gates assert is empty. See gpuErrorWatch.ts.
   installGpuErrorWatch((renderer.backend as { device?: unknown } | undefined)?.device)
-  // Per-pass projection visit counters on globalThis.__oipProjStats: shows which render pass
-  // incurs the scene-graph traversal cost (sub-passes run with bundles inert, so they walk the
+  // Per-pass projection visit counters on globalThis.__oipProjStats, under `?projstats` only: shows which
+  // render pass incurs the scene-graph traversal cost (sub-passes run with bundles inert, so they walk the
   // full graph). About one counter increment per visited node.
   installProjectionStats(renderer)
   // Bundle camera handling (default-on with bundles): camera moves refresh the replayed render

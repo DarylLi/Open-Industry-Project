@@ -2,6 +2,7 @@ import type { Camera } from 'three'
 import type { StandardDrawingPipeline } from 'three/webgpu'
 import { bundleViewCamera } from '../bundleGroups'
 import { OVERLAY_LAYER } from '../env'
+import { hasUrlFlag } from '../urlFlags'
 
 /**
  * Per-pass projection visit counters (WebGPU path), on `globalThis.__oipProjStats`: one per call of
@@ -39,8 +40,10 @@ function passKey(camera: Camera): string {
   return `view:${mask}`
 }
 
+/** Installed only under `?projstats`: the wrapper runs on every node of every pass, and nothing in the app reads it. */
 export function installProjectionStats(renderer: unknown): void {
-  const p = (renderer as { drawingPipeline?: StandardDrawingPipeline }).drawingPipeline as Partial<Projector> | undefined
+  if (!hasUrlFlag('projstats')) return
+  const p =(renderer as { drawingPipeline?: StandardDrawingPipeline }).drawingPipeline as Partial<Projector> | undefined
   if (typeof p?.project !== 'function') return // three moved it - probe only, no fallback needed
   const orig = p.project
   const stats: ProjectionStats = {
