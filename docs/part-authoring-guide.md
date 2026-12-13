@@ -1042,7 +1042,10 @@ headless build, a part away from any placement), so write the placement-free geo
 The manifest's `snap` declares how the part connects to others:
 
 - **`mounts`** seats a device on a host surface (a sensor or diverter onto a conveyor guard), with `yOffset` /
-  `outwardOffset` standoffs and `fitRangeParam` auto-fitting a beam range across the belt.
+  `outwardOffset` standoffs and `fitRangeParam` auto-fitting a beam range across the belt. `yOffsetParam` names a
+  `number` param that holds the drop in place of `yOffset`: a bracket set to a height. The snap reads the instance's
+  value, so a device set higher keeps that height when it is moved along the rail, and the param's min and max are
+  the bracket's travel (the photo eye's `bracketDrop`).
   - `accepts: 'face'` seats on a face of any part's footprint box. Every part advertises its four side faces and
     its top, and the seat is 2-D: it slides over the face with the drag, clamped to it (a push button or HMI panel
     on a cabinet's flank, or on a console's desk; see [push-button/part.js](../examples/parts/push-button/part.js)).

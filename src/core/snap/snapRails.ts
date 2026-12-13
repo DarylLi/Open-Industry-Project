@@ -6,7 +6,7 @@ import type { PartInstance } from '../types'
 import { forwardXZ, normalizeAngle } from '../math'
 import { rotateXZ as rotXZ } from '../transforms'
 import type { SnapMount, SnapSurface } from '../parts/partApi'
-import { bedView, isTailOriginConveyor, partFootprint, rectangleBedOf, resolveInclineRad, toLocalXZ, toWorldXZ } from '../parts/partGeometry'
+import { bedView, isTailOriginConveyor, mountYOffset, partFootprint, rectangleBedOf, resolveInclineRad, toLocalXZ, toWorldXZ } from '../parts/partGeometry'
 import { beltHorizontalExtent, beltXToS, buildBeltPath, sampleBeltPath } from '../conveyor/beltPath'
 import { bodyOverlapsXZ, closestOnSegXZ, numParamOf, posedClone, snapOf } from './snapShared'
 import type { SnapCandidate, SnapPose } from './snapFeatures'
@@ -34,13 +34,13 @@ interface DeviceMount {
 }
 
 /** Read one declared mount into the engine's working shape. The caller picks which mount (evalAgainst tries
- *  them all); this is a pure translation of the declaration - `at` is the local contact point, `face` whether
+ *  them all); this is a translation of the declaration, with the drop read off the device (`yOffsetParam`) - `at` is the local contact point, `face` whether
  *  local +Z aims at the host, `accepts` the surface kind it seeks (matched in railSocketsOf). */
-function deviceMount(m: SnapMount): DeviceMount {
+function deviceMount(m: SnapMount, moving: PartInstance): DeviceMount {
   return {
     localPos: { x: m.at[0], y: m.at[1], z: m.at[2] },
     faceInward: m.face !== 'out',
-    yOffset: m.yOffset ?? 0,
+    yOffset: mountYOffset(m, moving),
     outwardOffset: m.outwardOffset ?? 0,
     autoFitRange: typeof m.fitRangeParam === 'string',
     fitRangeParam: m.fitRangeParam,
@@ -173,7 +173,7 @@ function railPair(target: PartInstance, label: string, x0: number, x1: number, w
  * the chosen facing direction.
  */
 export function seatOnRail(moving: PartInstance, proposed: SnapPose, target: PartInstance, spec: SnapMount, socket: RailSocket): SnapCandidate | null {
-  const mount = deviceMount(spec)
+  const mount = deviceMount(spec, moving)
   const [px, , pz] = proposed.position
   const rail = socket.seat(px, pz)
   const contact = closestOnSegXZ(px, pz, rail.a.x, rail.a.z, rail.b.x, rail.b.z)

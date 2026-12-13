@@ -15,6 +15,7 @@ import { resolvePartParams, resolvedParam } from './partScript'
 import { foldedRef, type RigParams } from '../rig/rigPose'
 import { rigMeasuredExtent, rigRestExtent } from '../rig/rigExtent'
 import type { PartBounds } from './partPackage'
+import type { SnapMount } from './partApi'
 import { rotateXZ, toLocalXZ, toWorldXZ } from '../transforms'
 import { memoByParams, memoByPkg } from './partMemo'
 import { bedOf, bedView, faceHandleParams, isBeltLike, resolveInclineRad, type CurvedGizmo, type PartEnd } from '../conveyor/conveyorBeds'
@@ -53,6 +54,18 @@ export { toLocalXZ, toWorldXZ } from '../transforms'
 
 export const DEG = Math.PI / 180
 
+/** How far a mount drops the device's origin below its contact: the instance's `yOffsetParam` value when the mount
+ *  names one (its default when the instance leaves it unset), else the mount's `yOffset`. */
+export function mountYOffset(mount: SnapMount, part: PartInstance): number {
+  if (mount.yOffsetParam) {
+    const v = (part.params as Record<string, unknown> | undefined)?.[mount.yOffsetParam]
+    if (typeof v === 'number' && Number.isFinite(v)) return v
+    const d = part.type === 'part' ? getPackage(part.packageId)?.params?.[mount.yOffsetParam]?.default : undefined
+    if (typeof d === 'number' && Number.isFinite(d)) return d
+  }
+  return mount.yOffset ?? 0
+}
+
 /** True for a part that opens a conveyor's side guard where it mounts (the pop-up diverter, whose arms cross it):
  *  it declares a `conveyorGuard` mount that `opens`. A sensor's mount leaves `opens` unset: its beam crosses the
  *  guard without a hole. Cheap predicate for the opening broad-phase; {@link guardPusherContacts} + the geometry
@@ -84,7 +97,7 @@ export function guardPusherContacts(part: PartInstance): PartEnd[] {
     // y is the seat: the rail height the mount snapped against (seatOnRail drops the origin yOffset below it), so a
     // seated pusher meets its host's surface exactly, whatever height its arms work at. The raw mount point sits
     // yOffset (0.2) off the surface, which clears the junction height gate only while guards are 0.3 tall.
-    out.push({ partId: part.id, end: 'front', x: p.x, y: part.position[1] + m.at[1] + (m.yOffset ?? 0), z: p.z, outX: o.x, outZ: o.z, faceWidth: half * 2 })
+    out.push({ partId: part.id, end: 'front', x: p.x, y: part.position[1] + m.at[1] + mountYOffset(m, part), z: p.z, outX: o.x, outZ: o.z, faceWidth: half * 2 })
   }
   return out
 }

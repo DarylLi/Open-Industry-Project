@@ -6,7 +6,7 @@ import type { PartInstance } from '../types'
 import { angleDiff, clamp, normalizeAngle, quatFromYXZ } from '../math'
 import { rotateXZ as rotXZ, toLocalXZ } from '../transforms'
 import type { SnapMount } from '../parts/partApi'
-import { isConveyorLike, partFootprint, toWorldXZ } from '../parts/partGeometry'
+import { isConveyorLike, mountYOffset, partFootprint, toWorldXZ } from '../parts/partGeometry'
 import { qApply } from '../rig/rigPose'
 import { bodyOverlapsXZ, flushOnEdges, nearestRectEdge, posedClone, rectMoverFaces, type WorldEdge } from './snapShared'
 import type { SnapCandidate, SnapFaceName, SnapPose } from './snapFeatures'
@@ -74,7 +74,7 @@ export function snapFaceMount(
   // it is actually over, matching how seatOnRail gates on the seat
   const tiltX = proposed.rotationX ?? moving.rotationX ?? 0
   const tiltZ = proposed.rotationZ ?? moving.rotationZ ?? 0
-  const point: [number, number, number] = [mount.at[0], mount.at[1] + (mount.yOffset ?? 0), mount.at[2]]
+  const point: [number, number, number] = [mount.at[0], mount.at[1] + mountYOffset(mount, moving), mount.at[2]]
   let seat = toWorldXZ(posedClone(moving, proposed), mount.at[0], mount.at[2])
   let seatY = proposed.position[1] + point[1]
   if (tiltX !== 0 || tiltZ !== 0) {
@@ -113,7 +113,7 @@ export function snapFaceMount(
   const r = rotXZ(mount.at[0], mount.at[2], yaw)
   const x = cx - r.x + edge.outX * off
   const z = cz - r.z + edge.outZ * off
-  const y = contactY - mount.at[1] - (mount.yOffset ?? 0)
+  const y = contactY - mount.at[1] - mountYOffset(mount, moving)
   // engage: the seat must come within the face threshold of its contact - 3-D, so a face high on a tall host
   // doesn't engage a device dragged at floor level. A body overlapping the host in plan mounts regardless
   // (dropped on the cabinet → its nearest face), mirroring the conveyor override gate.

@@ -152,6 +152,7 @@ definePart({
         { value: 'retro', label: 'Retro-reflective' },
       ],
     },
+    bracketDrop: { type: 'number', default: 0.02, min: -0.1, max: 0.05, step: 0.005, label: 'Bracket below the rail (m)', desc: 'How far the eye\'s bracket sits below the conveyor surface it mounts on; negative raises it. The beam crosses the lane 0.1 m above the bracket, so 0.02 puts it 0.08 m over the rollers, inside a case. Raise it where the beam must cross something higher, such as a pallet\'s top deck: lower down, a beam across a pallet passes between its blocks.' },
     showBeam: { type: 'boolean', default: true, label: 'Show beam', desc: 'Draw the beam line in the viewport. A viewing aid only - hiding it does not change what the sensor detects.' },
     normallyClosed: { type: 'boolean', default: false, label: 'Normally closed (inverts the signal)', desc: 'Invert the output, so the tag reads true when NOTHING is detected. The beam colour still follows the real detection, not the inverted signal.' },
     mark: { type: 'string', suggest: 'marks', default: '', label: 'Only marked targets', desc: 'Count a target only if a machine upstream left this mark on it (wrapped, or a label a labeller wrote). Empty: anything in the beam counts. This is how a program checks a product, not just its presence - a load that was never wrapped reads as clear.' },

@@ -1624,6 +1624,10 @@ export interface SnapMount {
     outwardOffset?: number;
     /** drop the origin below the contact, m (default 0) */
     yOffset?: number;
+    /** a bracket set to a height: names the `number` param that holds the drop below the contact, used in place of
+     *  `yOffset` (which stays the fallback). The param's min and max are the bracket's travel; the snap reads the
+     *  instance's value, so an eye set higher stays there when it is dragged along the rail. */
+    yOffsetParam?: string;
     /** a sensor: auto-fit a beam-range param so it spans the host - names the `number` param the host writes.
      *  Ignored by `'face'` mounts (a face has no span to fit). */
     fitRangeParam?: string;

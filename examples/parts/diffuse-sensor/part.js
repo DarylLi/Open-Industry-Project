@@ -30,10 +30,10 @@ definePart({
     // Declarative snap: the host lands 'at' (the lens front face) on the nearer conveyor guard, pushes the body
     // out by outwardOffset, aims the beam (local +Z) inward across the belt, and fits maxRange to span it.
     snap: {
-      // yOffset 0.02: seated 2 cm below the belt surface, so the housing (0.16 to the pot) tops out under the 0.15 m
-      // guard's outward top return instead of running into it, and the beam crosses the guard at 0.08 m through a
-      // clean hole rather than a notch out of its top edge
-      mounts: [{ at: [0, 0, EMIT_Z], accepts: 'conveyorGuard', face: 'in', outwardOffset: 0.02, yOffset: 0.02, fitRangeParam: 'maxRange' }],
+      // the bracket's height is the bracketDrop param: by default 2 cm below the belt surface, so the housing (0.16 to
+      // the pot) tops out under the 0.15 m guard's outward top return instead of running into it, and the beam crosses
+      // the guard at 0.08 m through a clean hole rather than a notch out of its top edge
+      mounts: [{ at: [0, 0, EMIT_Z], accepts: 'conveyorGuard', face: 'in', outwardOffset: 0.02, yOffset: 0.02, yOffsetParam: 'bracketDrop', fitRangeParam: 'maxRange' }],
     },
     materials: [
       { id: 'body', color: lin([0.81967, 0.498029, 0.196071]), metalness: 0.511, roughness: 0.361 }, // Body → orange
@@ -55,6 +55,7 @@ definePart({
         { value: 'retro', label: 'Retro-reflective' },
       ],
     },
+    bracketDrop: { type: 'number', default: 0.02, min: -0.1, max: 0.05, step: 0.005, label: 'Bracket below the rail (m)', desc: 'How far the eye\'s bracket sits below the conveyor surface it mounts on; negative raises it. The beam crosses the lane 0.1 m above the bracket, so 0.02 puts it 0.08 m over the rollers, inside a case. Raise it where the beam must cross something higher, such as a pallet\'s top deck: lower down, a beam across a pallet passes between its blocks.' },
     showBeam: { type: 'boolean', default: true, label: 'Show beam', desc: 'Draw the beam line in the viewport. A viewing aid only - hiding it does not change what the sensor detects.' },
     normallyClosed: { type: 'boolean', default: false, label: 'Normally closed (inverts the signal)', desc: 'Invert the output, so the tag reads true when NOTHING is detected. The beam colour still follows the real detection, not the inverted signal.' },
     mark: { type: 'string', suggest: 'marks', default: '', label: 'Only marked targets', desc: 'Count a target only if a machine upstream left this mark on it (wrapped, or a label a labeller wrote). Empty: anything in the beam counts. This is how a program checks a product, not just its presence - a load that was never wrapped reads as clear.' },

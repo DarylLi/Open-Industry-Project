@@ -529,9 +529,11 @@ function validateSnap(snap: unknown, problems: PackageProblem[]): void {
         problems.push({ field: `snap.mounts[${i}].${key}`, message: `mount.${key} must be a finite number` })
       }
     }
-    const frp = (m as { fitRangeParam?: unknown }).fitRangeParam
-    if (frp !== undefined && (typeof frp !== 'string' || !frp)) {
-      problems.push({ field: `snap.mounts[${i}].fitRangeParam`, message: 'mount.fitRangeParam must be a non-empty param name' })
+    for (const key of ['fitRangeParam', 'yOffsetParam'] as const) {
+      const v = (m as Record<string, unknown>)[key]
+      if (v !== undefined && (typeof v !== 'string' || !v)) {
+        problems.push({ field: `snap.mounts[${i}].${key}`, message: `mount.${key} must be a non-empty param name` })
+      }
     }
     const attach = (m as { attach?: unknown }).attach
     if (attach !== undefined && typeof attach !== 'boolean') {
@@ -602,6 +604,7 @@ const SNAP_PARAM_REFS: { field: string; type: 'number' | 'boolean'; names: (snap
   { field: 'snap.edgeMount.atParams[].param', type: 'number', names: (s) => list(sub(sub(s, 'edgeMount'), 'atParams')).map((r) => sub(r, 'param')) },
   { field: 'snap.edgeMount.fromFloor.param', type: 'number', names: (s) => [sub(sub(sub(s, 'edgeMount'), 'fromFloor'), 'param')] },
   { field: 'snap.mounts[].fitRangeParam', type: 'number', names: (s) => list(sub(s, 'mounts')).map((m) => sub(m, 'fitRangeParam')) },
+  { field: 'snap.mounts[].yOffsetParam', type: 'number', names: (s) => list(sub(s, 'mounts')).map((m) => sub(m, 'yOffsetParam')) },
 ]
 
 /**
