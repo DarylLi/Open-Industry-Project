@@ -131,7 +131,8 @@ minus (`--at=-3.6,0.8,0`), and stops with its usage line on a flag it does not k
   relative path. From it this writes the behavior (the imports joined in, comments kept, `manifest` / `rig()` and
   unused helpers left out: scripts/lib/bundlePart.mjs) and the manifest (src/core/rig/rigCompile.ts turns each number that follows a param into a
   ref: a straight line in one param, a straight line between two flat ends (the ref's `min` / `max`), a product of
-  two params plus a constant (`mulParam`), or a sum of a line in each of two params (two refs, the second `plus`), on a
+  two params plus a constant (`mulParam`), a sum of a line in each of two params (two refs, the second `plus`), or a
+  product plus a line in one of the two (a chain bank's `(chains - 1) × distance + lane`, also two refs), on a
   link offset or rotation, a box, cylinder, grip zone or detection zone size, an array step, a leg row's frame depth, a
   joint's limits (`minParam` / `maxParam`, the static limit the widest over the range; no sums) or a bounds field
   (`bounds.params`); it refuses one it can't express and passes through any ref `rig()` writes itself).

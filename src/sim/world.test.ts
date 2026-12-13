@@ -213,7 +213,7 @@ describe('chain transfer pop-up physically lifts + diverts cargo', () => {
       const r = roller('rc', 0, 0.75, 0, 6, 1) // bed carrying +X under the transfer
       const ct = chainTransfer('ct', 0, chainY, 0, { raised: false, speed: 0 }) // chains down and NOT driving
       const world = new SimWorld(Jolt, scene(r, ct))
-      world.spawnBoxAt(-1.5, 0.9, 0, 0.15, 0.15, 0.15) // upstream of the transfer (deck spans x ±0.825)
+      world.spawnBoxAt(-1.5, 0.9, 0, 0.15, 0.15, 0.15) // upstream of the transfer (deck spans x ±0.68)
       const x0 = world.frame().positions[0]!
       for (let i = 0; i < 240; i++) world.step()
       const dx = world.frame().positions[0]! - x0
@@ -221,9 +221,11 @@ describe('chain transfer pop-up physically lifts + diverts cargo', () => {
       return dx
     }
     const recessed = travel(0.75 - DROP)
-    const proud = travel(0.75 + 0.005)
-    expect(recessed).toBeGreaterThan(1.65) // clears the whole 1.65 m deck and keeps going (measured 3.89 m)
-    expect(proud).toBeLessThan(recessed - 2) // 5 mm proud: caught on the deck's leading edge (measured 0.88 m)
+    // 1 cm proud. At 5 mm whether the leading edge catches depends on where it falls among the rollers: four lanes
+    // passed at 5 mm and five caught, with the deck one lane pitch wide per chain or edge to edge alike.
+    const proud = travel(0.75 + 0.01)
+    expect(recessed).toBeGreaterThan(1.36) // clears the whole 1.36 m deck and keeps going (measured 3.89 m)
+    expect(proud).toBeLessThan(recessed - 2) // caught on the deck's leading edge (measured 0.68 m)
   })
 
   it('a raised transfer diverts the box 90° off the line, along −Z (the kinematic deck still conveys)', () => {

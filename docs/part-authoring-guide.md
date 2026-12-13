@@ -727,7 +727,7 @@ More fields, each documented in [`manifest.d.ts`](../packages/part-sdk/manifest.
 - A `sizeParams` / `offsetParams` entry (and a joint's `minParam` / `maxParam`) is `param * scale + add`, with
   optional `min` / `max` clamps for a floor or ceiling the linear map can't express (a corner section that must
   stop at the centreline on a narrow lane). `mulParam` multiplies by a second param first (the chain transfer's
-  deck width = `chains` × `distance`). Entries for one axis apply in order, each replacing it, unless it says
+  deck width = `chains` × `distance` + 0.04, then a `plus` entry of −`distance`: its lanes, edge to edge). Entries for one axis apply in order, each replacing it, unless it says
   `plus: true`, which adds its value instead: an offset at `length/2 + gap` is a `length` entry, then a `gap` entry
   with `plus`. A joint limit and a leg's `frameDepthParam` hold one ref, so they take no sum.
 - `leg` is `{ spanParam, widthParam, standParam, frameDepth, frameDepthParam?, arc? }`: a trestle row along the

@@ -20,6 +20,7 @@ const r8 = (n) => Math.round(n * 1e8) / 1e8 // derived constants at 8 decimals
 const RAISE = 0.095 // pop-up stroke, m (travel time is the `raiseTime` param — a real RAT's lift is geared)
 const LANE_D = 0.33 // default lane spacing, m (the `distance` default)
 const THIN = 0.06 // the conveying deck's thickness
+const LANE_W = 0.04 // a lane's width across, as drawn (the model's 0.087 channel is thinned to it)
 // The lane's strand crown, above its mount - the surface a load actually rides on.
 const NATIVE_LANE_TOP = 0.0058
 // The lanes hang so their STRAND CROWN sits on the conveying deck, because the deck is only a physics stand-in
@@ -84,12 +85,14 @@ definePart({
         // to chainBank so it rises with the pop-up 'lift' joint - the sim builds a joint-driven conveying deck kinematic
         // tracking FK each tick, so raised the deck top pops 0.095 m above rest and physically lifts cargo. Hidden: the
         // lanes geometry() draws are what shows, and the sim builds the conveying body regardless of `hidden`.
-        // The deck X (across the lanes = the main-line / through axis) is chains × distance; the deck Z (along the
-        // lanes = the divert axis) is laneLength.
+        // The deck X (across the lanes = the main-line / through axis) spans the lanes themselves, outer edge to
+        // outer edge: (chains − 1) × distance + LANE_W. At chains × distance it reached 55 mm past the outer lane,
+        // under the housing of a blade stop in the next roller gap. The deck Z (along the lanes = the divert axis)
+        // is laneLength.
         {
           name: 'deck',
           parent: 'chainBank',
-          shape: { kind: 'box', size: [p.chains * p.distance, THIN, p.laneLength] },
+          shape: { kind: 'box', size: [(p.chains - 1) * p.distance + LANE_W, THIN, p.laneLength] },
           offset: [0, -THIN / 2, 0],
           conveys: true,
           // raised, it stands in the roller conveyor it is set into: the chains come up between its rollers
@@ -149,7 +152,7 @@ definePart({
     var pitch = num(p.distance, LANE_D)
     var half = Math.max(num(p.laneLength, 2), 0.1) / 2
     var EX = Math.max(half - 0.1096, 0.02) // the run's half-length: the feet reach 0.1096 past it, so the lane measures laneLength overall
-    var SA = 0.04 / 0.087 // across: the model's 0.087 channel thinned to the app's 4 cm lane
+    var SA = LANE_W / 0.087 // across: the model's 0.087 channel thinned to the app's 4 cm lane
     var PIVOT = -0.094309 // the sprocket axle, below the strand crown
     var YAW = [0, Math.SQRT1_2, 0, Math.SQRT1_2] // +90° about +Y: lane +X → part −Z, lane +Z → part +X
     var LINKS_PER_M = 16

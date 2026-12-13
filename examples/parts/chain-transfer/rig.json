@@ -50,7 +50,7 @@
         "shape": {
           "kind": "box",
           "size": [
-            1.65,
+            1.36,
             0.06,
             2
           ],
@@ -58,7 +58,14 @@
             {
               "axis": 0,
               "param": "chains",
-              "mulParam": "distance"
+              "mulParam": "distance",
+              "add": 0.04
+            },
+            {
+              "axis": 0,
+              "param": "distance",
+              "scale": -1,
+              "plus": true
             },
             {
               "axis": 2,

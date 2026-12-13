@@ -95,14 +95,14 @@ describe('Chain Transfer custom-part rig - switchable deck + liftable chain lane
     }
   })
 
-  it('the conveying deck sizes X (through/main-line axis) = chains × distance and Z (divert axis) = laneLength', () => {
+  it('the conveying deck sizes X (through/main-line axis) = the lanes edge to edge and Z (divert axis) = laneLength', () => {
     const deck = link('deck')
     expect(deck.shape.kind).toBe('box')
     const size = (params: Record<string, number>) =>
       resolvedBoxSize((deck.shape as { size: [number, number, number] }).size, (deck.shape as { sizeParams?: Parameters<typeof resolvedBoxSize>[1] }).sizeParams, params)
-    // X = the bank spread across the lanes (chains × distance); this is the forward/through axis of the part.
-    expect(size({ chains: 5, distance: 0.33, laneLength: 2 })[0]).toBeCloseTo(1.65, 10) // the authored default
-    expect(size({ chains: 4, distance: 0.5, laneLength: 2 })[0]).toBeCloseTo(2, 10) // spacing edits re-track the bed
+    // X = the lanes, outer edge to outer edge ((chains − 1) × distance + a 0.04 lane); the forward/through axis.
+    expect(size({ chains: 5, distance: 0.33, laneLength: 2 })[0]).toBeCloseTo(1.36, 10) // the authored default
+    expect(size({ chains: 4, distance: 0.5, laneLength: 2 })[0]).toBeCloseTo(1.54, 10) // spacing edits re-track the bed
     // Z = the lane length (divert axis), tracking laneLength
     expect(size({ chains: 5, distance: 0.33, laneLength: 2.4 })[2]).toBeCloseTo(2.4, 10)
   })

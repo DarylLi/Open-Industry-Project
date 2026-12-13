@@ -45,6 +45,7 @@ function reportSpeed(ctx, fpm, v) {
 
 const RAISE = 0.095 // pop-up stroke, m (travel time is the `raiseTime` param — a real RAT's lift is geared)
 const LANE_D = 0.33 // default lane spacing, m (the `distance` default)
+const LANE_W = 0.04 // a lane's width across, as drawn (the model's 0.087 channel is thinned to it)
 // The lane's strand crown, above its mount - the surface a load actually rides on.
 const NATIVE_LANE_TOP = 0.0058
 // The lanes hang so their STRAND CROWN sits on the conveying deck, because the deck is only a physics stand-in
@@ -100,7 +101,7 @@ definePart({
     var pitch = num(p.distance, LANE_D)
     var half = Math.max(num(p.laneLength, 2), 0.1) / 2
     var EX = Math.max(half - 0.1096, 0.02) // the run's half-length: the feet reach 0.1096 past it, so the lane measures laneLength overall
-    var SA = 0.04 / 0.087 // across: the model's 0.087 channel thinned to the app's 4 cm lane
+    var SA = LANE_W / 0.087 // across: the model's 0.087 channel thinned to the app's 4 cm lane
     var PIVOT = -0.094309 // the sprocket axle, below the strand crown
     var YAW = [0, Math.SQRT1_2, 0, Math.SQRT1_2] // +90° about +Y: lane +X → part −Z, lane +Z → part +X
     var LINKS_PER_M = 16

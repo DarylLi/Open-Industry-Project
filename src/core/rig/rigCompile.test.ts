@@ -234,6 +234,18 @@ describe('compileRig', () => {
     expect(resolvedOffset(link.offset, link.offsetParams, params)[0]).toBeCloseTo(1.15, 9)
   })
 
+  it('fits a product plus a line in one of its params as a product ref and a plus ref', () => {
+    // the shape of a chain bank's width, (count - 1) x pitch + one lane, kept positive over this schema's ranges
+    const result = compileRig(rigOf((p) => [box([(num(p, 'width') + 1) * num(p, 'height') + 0.04, 1, 1])]), schema)
+    expect(result.problems).toEqual([])
+    const sizeParams = (result.geometry!.links[0]!.shape as { sizeParams?: Parameters<typeof resolvedBoxSize>[1] }).sizeParams
+    expect(sizeParams).toHaveLength(2)
+    expect(sizeParams![1]).toMatchObject({ axis: 0, plus: true })
+    for (const params of [{ width: 1.7, height: 0.2 }, { width: 0.4, height: 0.9 }]) {
+      expect(resolvedBoxSize([1, 1, 1], sizeParams, params)[0]).toBeCloseTo((params.width + 1) * params.height + 0.04, 9)
+    }
+  })
+
   it('fits a clamped line in each param of a sum, and a bounds field that sums two params', () => {
     const result = compileRig(
       (p) => ({ links: [box([1, 1, 1], [Math.max(num(p, 'width'), 0.5) + Math.min(num(p, 'height'), 0.8), 0, 0])], joints: [], bounds: { length: num(p, 'width') + 2 * num(p, 'height'), width: 1, top: 1 } }),

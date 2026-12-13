@@ -403,7 +403,33 @@ export function compileRig(rig: RigSourceFn, schema: ParamSchema): RigCompileRes
     return ok === undefined ? undefined : ok ? [first, second] : null
   }
 
-  /** A leaf that follows two params: their product, else (where the field holds more than one ref) their sum. */
+  /** `p × q × scale + add`, plus a line in one of the two: a chain bank's width is (chains − 1) × pitch + a lane's
+   *  width. Fitted as `s·p·q + bp·p + bq·q + c` from the four corners of both ranges, and kept when bp or bq is
+   *  zero, so it is one product ref and one plus ref. Null when it is not one. */
+  const fitProductPlus = (p: string, q: string, k: number): Fit[] | null | undefined => {
+    const [pl, ph] = ranges.get(p)!
+    const [ql, qh] = ranges.get(q)!
+    if (ph - pl < SAME || qh - ql < SAME) return null
+    const at = (pv: number, qv: number): number | undefined => sample({ [p]: pv, [q]: qv })?.[k]
+    const ll = at(pl, ql), lh = at(pl, qh), hl = at(ph, ql), hh = at(ph, qh)
+    if (ll === undefined || lh === undefined || hl === undefined || hh === undefined) return undefined
+    const dp = ph - pl, dq = qh - ql
+    const sc = (hh - hl - lh + ll) / (dp * dq)
+    const bp = (hl - ll) / dp - sc * ql
+    const bq = (lh - ll) / dq - sc * pl
+    const c = ll - sc * pl * ql - bp * pl - bq * ql
+    if (Math.abs(sc) < SAME) return null
+    const product: Fit = { param: p, mulParam: q, scale: round(sc), add: round(c) }
+    let line: Fit
+    if (Math.abs(bp) < SAME) line = { param: q, scale: round(bq), add: 0, plus: true }
+    else if (Math.abs(bq) < SAME) line = { param: p, scale: round(bp), add: 0, plus: true }
+    else return null
+    const ok = onGrid(p, q, k, (pv, qv) => atFit(product, pv, qv) + atFit(line, line.param === p ? pv : qv))
+    return ok === undefined ? undefined : ok ? [product, line] : null
+  }
+
+  /** A leaf that follows two params: their product, else (where the field holds more than one ref) their sum, or
+   *  their product plus a line in one of them. */
   const fitTwo = (path: string, p: string, q: string, k: number, single: boolean): Fit[] | null => {
     const product = fitProduct(p, q, k)
     if (product === undefined) return null
@@ -411,10 +437,13 @@ export function compileRig(rig: RigSourceFn, schema: ParamSchema): RigCompileRes
     const sum = single ? null : fitSum(p, q, k)
     if (sum === undefined) return null
     if (sum) return sum
+    const productPlus = single ? null : fitProductPlus(p, q, k)
+    if (productPlus === undefined) return null
+    if (productPlus) return productPlus
     problems.push(
       single
         ? `${path} follows both ${p} and ${q} and isn't their product plus a constant; this field holds one ref, which follows one param or param × mulParam × scale + add`
-        : `${path} follows both ${p} and ${q} and is neither their product plus a constant nor a line in each added together; a manifest ref follows one param, or param × mulParam × scale + add, and a plus ref adds a second`,
+        : `${path} follows both ${p} and ${q} and is not their product plus a constant, a line in each added together, or their product plus a line in one; a manifest ref follows one param, or param × mulParam × scale + add, and a plus ref adds a second`,
     )
     return null
   }

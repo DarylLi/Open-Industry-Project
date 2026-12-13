@@ -47,7 +47,8 @@ export const SEAM_EDGE_NORMAL_COS = 0.9995 // a normal within 1.8 deg of the sur
 // How deep a contact the seam-edge gate may drop. Deeper than the shallow-ram gate's 2 mm: a box entering a dip between
 // two beds lands on the next one 2 to 3 mm in on its first step there, with a normal that leans until the step
 // after. At 2 mm that first contact resolved, and took 3 to 8% off the speed of a carton crossing from one belt to
-// another. Keep it under the height of a lip that should stop cargo: a deck 5 mm proud of the bed it sits in does.
+// another. Keep it under the height of a lip that should stop cargo: a deck 1 cm proud of the bed it sits in does (at
+// 5 mm it depends on where the deck's edge falls among the rollers).
 export const SEAM_EDGE_DEPTH = 0.003
 // the body lies flat: one of its axes within 2 deg of the surface normal. Also how close a contact's normal must be
 // to one of the body's axes to count as the bed's edge bearing on one of its faces.
