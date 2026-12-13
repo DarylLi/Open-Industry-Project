@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { linkFieldOwnership, resolvedBoxSize, resolvedCylinder, rigWorldPoses } from '../core/rig/rigPose'
+import { resolvedBoxSize, resolvedCylinder, rigWorldPoses } from '../core/rig/rigPose'
+import { linkFieldOwnership } from '../core/rig/rigLinkOwnership'
 import type { RigParams } from '../core/rig/rigPose'
 import { rigInclineRad } from '../core/parts/partGeometry'
 import { resolvePartParams } from '../core/parts/partScript'

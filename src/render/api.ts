@@ -177,7 +177,7 @@ export interface GizmoState {
    */
   frame?: [number, number, number, number]
   /** move handles to leave out, per local axis [x, y, z] (and every plane pad that uses one): an axis the part
-   *  sets itself, where a drag would be overwritten (core/rig/rigPose.ts linkFieldOwnership) */
+   *  sets itself, where a drag would be overwritten (core/rig/rigLinkOwnership.ts linkFieldOwnership) */
   lockMove?: [boolean, boolean, boolean]
   /** leave out every rotate handle (rings, view ring, trackball): a rotation the part sets itself (an aim) */
   lockRotate?: boolean

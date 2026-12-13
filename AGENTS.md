@@ -298,7 +298,7 @@ eslint enforces both.
   it validates.
 - **A rig link's pose has one resolver**: core `rigWorldPosesInto` / `rigLinkLocalPoseInto`
   ([src/core/rig/rigPose.ts](src/core/rig/rigPose.ts)). Never bake a param-driven offset into a link at build time. Which
-  fields a param, joint or script owns is `linkFieldOwnership`, and the Inspector and gizmo lock what it says.
+  fields a param, joint or script owns is `linkFieldOwnership` (rigLinkOwnership.ts), and the Inspector and gizmo lock what it says.
 - **Flow facts are facts, never problems** (core/flow/flowFacts.ts, core/flow/flowFactLog.ts). They reach `get_problems`'
   `flowFacts`, the Tests overlay, `test-project` and `check-flow`, never the Problems dock, an error or warning count, or
   a test verdict, since an accumulating line stalls on purpose. Gated by `verify-flow-facts.mjs`.
