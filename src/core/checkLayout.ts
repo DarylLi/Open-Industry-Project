@@ -445,7 +445,7 @@ interface TallestProduct {
  * A product reaches every part of the line its feed or magazine is on: the parts the line graph joins to it, through
  * conveyors, ports, robots and sinks. Products are what the parts' product params name (a spawner's, a magazine's),
  * at their stored settings. The lookup builds the line graph the first time it is asked. `carried` is what a robot's
- * grip takes: the tallest product of the lines it picks from.
+ * grip takes: the tallest product that flows into a part it picks from.
  */
 function productReach(parts: readonly PartInstance[]): { tallest: number; of: (partId: string) => TallestProduct | null; carried: (robotId: string) => TallestProduct | null } {
   const sizes = new Map<string, [number, number, number] | null>()
@@ -469,8 +469,8 @@ function productReach(parts: readonly PartInstance[]): { tallest: number; of: (p
     }
   }
   let joins: ReturnType<typeof lineGraph>['joins'] | null = null
-  /** the tallest product per part, over groups of the joins `keep` admits: what one feed makes reaches its group */
-  const tallestBy = (keep: (j: (typeof joins & object)[number]) => boolean): Map<string, TallestProduct> => {
+  /** the tallest product per part, over the groups the joins make: what one feed makes reaches its group */
+  const tallestBy = (): Map<string, TallestProduct> => {
     joins ??= lineGraph(parts).joins
     const up = new Map<string, string>()
     const root = (id: string): string => {
@@ -480,7 +480,6 @@ function productReach(parts: readonly PartInstance[]): { tallest: number; of: (p
       return r
     }
     for (const j of joins) {
-      if (!keep(j)) continue
       const a = root(j.from)
       const b = root(j.to)
       if (a !== b) up.set(a, b)
@@ -498,16 +497,41 @@ function productReach(parts: readonly PartInstance[]): { tallest: number; of: (p
     return out
   }
   let byPart: Map<string, TallestProduct> | null = null
-  const of = (partId: string): TallestProduct | null => (byPart ??= tallestBy(() => true)).get(partId) ?? null
-  // what a robot's grip takes: the products of the lines it picks from, without the joins robots make, or the line
-  // it places on would lend its own products (a pallet) to the one it picks from
-  let beforeRobots: Map<string, TallestProduct> | null = null
-  const carried = (robotId: string): TallestProduct | null => {
-    beforeRobots ??= tallestBy((j) => j.kind !== 'picks' && j.kind !== 'places')
+  const of = (partId: string): TallestProduct | null => (byPart ??= tallestBy()).get(partId) ?? null
+  // What a robot's grip takes: the products that flow into the parts it picks from, following the joins the way cargo
+  // travels (through other robots too). Not the whole line the pick part is on: cargo leaves a cell on lines the
+  // robot never picks from (the cases it fills, the pallet they go on), and those products are not in its grip.
+  let upstream: Map<string, string[]> | null = null
+  const fedBy = new Map<string, TallestProduct | null>()
+  const into = (partId: string): TallestProduct | null => {
+    if (fedBy.has(partId)) return fedBy.get(partId)!
+    joins ??= lineGraph(parts).joins
+    if (!upstream) {
+      upstream = new Map()
+      for (const j of joins) upstream.set(j.to, [...(upstream.get(j.to) ?? []), j.from])
+    }
     let best: TallestProduct | null = null
-    for (const j of joins!) {
+    const seen = new Set([partId])
+    const queue = [partId]
+    while (queue.length > 0) {
+      const id = queue.shift()!
+      const t = named.get(id)
+      if (t && t.height > (best?.height ?? 0)) best = t
+      for (const from of upstream.get(id) ?? []) {
+        if (seen.has(from)) continue
+        seen.add(from)
+        queue.push(from)
+      }
+    }
+    fedBy.set(partId, best)
+    return best
+  }
+  const carried = (robotId: string): TallestProduct | null => {
+    joins ??= lineGraph(parts).joins
+    let best: TallestProduct | null = null
+    for (const j of joins) {
       if (j.kind !== 'picks' || j.to !== robotId) continue
-      const t = beforeRobots.get(j.from)
+      const t = into(j.from)
       if (t && t.height > (best?.height ?? 0)) best = t
     }
     return best
