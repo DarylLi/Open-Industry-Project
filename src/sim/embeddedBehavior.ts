@@ -118,6 +118,11 @@ const NO_BEAMS: Record<string, BeamHit> = Object.freeze({})
 const NO_COUNTS: Record<string, number> = Object.freeze({})
 const NO_MARKS: Record<string, Record<string, number>> = Object.freeze({})
 const NO_MIX: Record<string, ZoneMix> = Object.freeze({})
+// What a call hands back for an output it did not write. Every container is made on the call's first write to it, so a
+// part that writes one tag no longer allocates eleven containers per call. Frozen, since every instance shares them;
+// a host must not write into an output (SimWorld copies the tags before it adds the travel count).
+const NO_OUT: Record<string, never> = Object.freeze({})
+const NO_LIST: never[] = Object.freeze([]) as unknown as never[]
 
 /**
  * The key a behavior's tag name is stored under. A direct address (`%qx100.0`, core/io/iecAddress.ts) is one
@@ -467,18 +472,18 @@ export function create(source: string, paramsJson = '{}', jointsJson?: string, a
     const servoHandles: Record<string, Servo> = {}
     for (const [name, ax] of servos) servoHandles[name] = servoHandle(ax)
     Object.freeze(servoHandles)
-    const out = {
+    const out: Instance['out'] = {
       sv: [0, 0, 0] as [number, number, number],
-      tags: {} as Record<string, TagVal>,
-      joints: {} as Record<string, number>,
-      grips: {} as Record<string, boolean>,
-      lamps: {} as Record<string, boolean>,
-      values: {} as Record<string, number | boolean>,
-      displays: {} as Record<string, number | boolean | string>,
-      subPoses: {} as Record<string, SubPose>,
-      spawns: [] as SpawnReq[],
-      despawns: [] as string[],
-      cargo: [] as CargoOp[],
+      tags: NO_OUT,
+      joints: NO_OUT,
+      grips: NO_OUT,
+      lamps: NO_OUT,
+      values: NO_OUT,
+      displays: NO_OUT,
+      subPoses: NO_OUT,
+      spawns: NO_LIST,
+      despawns: NO_LIST,
+      cargo: NO_LIST,
       drive: null as { forward: number; turn: number } | null,
       arc: null as { cx: number; cz: number; omega: number } | null,
       deckSpeed: null as number | number[] | null,
@@ -523,22 +528,26 @@ export function create(source: string, paramsJson = '{}', jointsJson?: string, a
     // actually carrying cargo. Seeded false for declared grippers; refreshed each tick from step()'s input.
     const measuredGrips: Record<string, boolean> = {}
     for (const g of def.grippers ?? []) measuredGrips[g] = false
+    // this call's output containers, made on the first write (NO_OUT)
+    const tagsOut = (): Record<string, TagVal> => (out.tags === NO_OUT ? (out.tags = {}) : out.tags)
+    const subPosesOut = (): Record<string, SubPose> => (out.subPoses === NO_OUT ? (out.subPoses = {}) : out.subPoses)
+    const cargoOut = (): CargoOp[] => (out.cargo === NO_LIST ? (out.cargo = []) : out.cargo)
     const commandJoint = (name: string, value: number): void => {
       // a servo poses its own joint from its profile; a direct write would fight it, so it is ignored
       if (Number.isFinite(value) && !servos.has(name)) {
         jointState[name] = value
-        out.joints[name] = value
+        ;(out.joints === NO_OUT ? (out.joints = {}) : out.joints)[name] = value
       }
     }
     const commandGrip = (name: string, on: boolean): void => {
       const v = on === true
       gripState[name] = v
-      out.grips[name] = v
+      ;(out.grips === NO_OUT ? (out.grips = {}) : out.grips)[name] = v
     }
     const commandLamp = (name: string, on: boolean): void => {
       const v = on === true
       lampState[name] = v
-      out.lamps[name] = v
+      ;(out.lamps === NO_OUT ? (out.lamps = {}) : out.lamps)[name] = v
     }
     const again = { v: false }
     const readSpeeds = { v: false }
@@ -658,13 +667,13 @@ export function create(source: string, paramsJson = '{}', jointsJson?: string, a
         else if (rotation) p.rotation = rotation
         const prev = out.subPoses[link]
         if (index === undefined) {
-          out.subPoses[link] = prev?.instances ? { ...p, instances: prev.instances } : p
+          subPosesOut()[link] = prev?.instances ? { ...p, instances: prev.instances } : p
           return
         }
         // one instance of a posable array: an index outside the row (or a link that is not a posable array) is ignored
         const n = arrayCounts.get(link) ?? 0
         if (typeof index !== 'number' || !Number.isInteger(index) || index < 0 || index >= n) return
-        const sub = prev ?? (out.subPoses[link] = {})
+        const sub = prev ?? (subPosesOut()[link] = {})
         const list = (sub.instances ??= new Array<null>(n).fill(null))
         list[index] = p
       },
@@ -737,19 +746,19 @@ export function create(source: string, paramsJson = '{}', jointsJson?: string, a
         const t = filtered(zone, filter)
         return t === undefined ? (sensed.zoneAges[zone] ?? 0) : (t?.age ?? 0)
       },
-      despawn: (zone: string) => { if (typeof zone === 'string' && zone) out.despawns.push(zone) },
+      despawn: (zone: string) => { if (typeof zone === 'string' && zone) (out.despawns === NO_LIST ? (out.despawns = []) : out.despawns).push(zone) },
       // product state: every request is copied field by field, so nothing the script holds is shared with the host
       mark: (zone: string, key: string, value: CargoMark) => {
         if (typeof zone !== 'string' || !zone || typeof key !== 'string' || !key) return
         if (typeof value !== 'number' && typeof value !== 'boolean' && typeof value !== 'string') return
         if (typeof value === 'number' && !Number.isFinite(value)) return
-        out.cargo.push({ op: 'mark', zone, key, value })
+        cargoOut().push({ op: 'mark', zone, key, value })
       },
       markHit: (beam: string, key: string, value: CargoMark) => {
         if (typeof beam !== 'string' || !beam || typeof key !== 'string' || !key) return
         if (typeof value !== 'number' && typeof value !== 'boolean' && typeof value !== 'string') return
         if (typeof value === 'number' && !Number.isFinite(value)) return
-        out.cargo.push({ op: 'markHit', beam, key, value })
+        cargoOut().push({ op: 'markHit', beam, key, value })
       },
       marked: (zone: string, key: string): number => sensed.zoneMarks[zone]?.[key] ?? 0,
       dress: (zone: string, spec: { id?: unknown; material?: unknown; opacity?: unknown; upTo?: unknown; web?: { link?: unknown; offset?: unknown; height?: unknown } }) => {
@@ -767,16 +776,16 @@ export function create(source: string, paramsJson = '{}', jointsJson?: string, a
         const web = typeof wLink === 'string' && wLink && height !== undefined && height > 0
           ? { link: wLink, offset: [Number(o[0]) || 0, Number(o[1]) || 0, Number(o[2]) || 0] as [number, number, number], height }
           : undefined
-        out.cargo.push({
+        cargoOut().push({
           op: 'dress', zone, id, material,
           ...(opacity !== undefined ? { opacity: Math.min(1, Math.max(0.01, opacity)) } : {}),
           ...(upTo !== undefined ? { upTo } : {}),
           ...(web ? { web } : {}),
         })
       },
-      join: (zone: string) => { if (typeof zone === 'string' && zone) out.cargo.push({ op: 'join', zone }) },
+      join: (zone: string) => { if (typeof zone === 'string' && zone) cargoOut().push({ op: 'join', zone }) },
       become: (zone: string, part: string) => {
-        if (typeof zone === 'string' && zone && typeof part === 'string' && part) out.cargo.push({ op: 'become', zone, part })
+        if (typeof zone === 'string' && zone && typeof part === 'string' && part) cargoOut().push({ op: 'become', zone, part })
       },
       readTag: (name: string) => {
         bitOnReal(name, 'readTag', 'readNumber')
@@ -788,7 +797,7 @@ export function create(source: string, paramsJson = '{}', jointsJson?: string, a
       },
       // text for a STRING variable; the program cuts it to the variable's own length
       writeText: (name: string, value: string) => {
-        if (typeof value === 'string') out.tags[tagKey(name)] = value.length > MAX_TAG_TEXT ? value.slice(0, MAX_TAG_TEXT) : value
+        if (typeof value === 'string') tagsOut()[tagKey(name)] = value.length > MAX_TAG_TEXT ? value.slice(0, MAX_TAG_TEXT) : value
       },
       // presence-keyed: the host hands in the controller's output tags projected exactly like the value
       // table, so this resolves scoped/absolute names identically to readTag
@@ -796,10 +805,10 @@ export function create(source: string, paramsJson = '{}', jointsJson?: string, a
       // a number goes the way writeNumber sends it; anything else that is not `true` writes FALSE
       writeTag: (name: string, value: boolean | number) => {
         if (typeof value === 'number') {
-          if (Number.isFinite(value)) out.tags[tagKey(name)] = value
+          if (Number.isFinite(value)) tagsOut()[tagKey(name)] = value
         } else {
           bitOnReal(name, 'writeTag', 'writeNumber')
-          out.tags[tagKey(name)] = value === true
+          tagsOut()[tagKey(name)] = value === true
         }
       },
       readNumber: (name: string) => {
@@ -807,14 +816,13 @@ export function create(source: string, paramsJson = '{}', jointsJson?: string, a
         return typeof v === 'number' ? v : v === true ? 1 : 0
       },
       writeNumber: (name: string, value: number) => {
-        if (Number.isFinite(value)) out.tags[tagKey(name)] = value
+        if (Number.isFinite(value)) tagsOut()[tagKey(name)] = value
       },
       // Effective-value feedback: what this part is actually using for a named param, published from the
       // one expression that computed it. Nothing downstream re-derives it, so it cannot drift the way a
       // host-side replay of the comms convention would. Param names are not tag names: no scope projection.
       report: (param: string, value: number | boolean) => {
-        if (typeof value === 'boolean') out.values[param] = value
-        else if (Number.isFinite(value)) out.values[param] = value
+        if (typeof value === 'boolean' || Number.isFinite(value)) (out.values === NO_OUT ? (out.values = {}) : out.values)[param] = value
       },
       // C-display: a named readout for this part's own screens/labels. Strings pass through (a display is
       // shown on the part, never sent to a PLC (text for a PLC goes through writeText) because
@@ -822,9 +830,9 @@ export function create(source: string, paramsJson = '{}', jointsJson?: string, a
       // renders unbound, which is the right reading of a value the step failed to compute.
       display: (name: string, value: number | boolean | string) => {
         if (typeof name !== 'string' || name === '') return
-        if (typeof value === 'string') out.displays[name] = value.length > MAX_DISPLAY_CHARS ? value.slice(0, MAX_DISPLAY_CHARS) : value
-        else if (typeof value === 'boolean') out.displays[name] = value
-        else if (Number.isFinite(value)) out.displays[name] = value
+        const shown = out.displays === NO_OUT ? (out.displays = {}) : out.displays
+        if (typeof value === 'string') shown[name] = value.length > MAX_DISPLAY_CHARS ? value.slice(0, MAX_DISPLAY_CHARS) : value
+        else if (typeof value === 'boolean' || Number.isFinite(value)) shown[name] = value
       },
       // synchronous edge detection over the begin-of-tick tag tables (prev = last tick, cur = this tick).
       // No callbacks/refs - same value every part reads, so it stays deterministic + order-independent.
@@ -903,7 +911,7 @@ export function create(source: string, paramsJson = '{}', jointsJson?: string, a
           }
           if (Object.keys(marks).length > 0) req.marks = marks
         }
-        out.spawns.push(req)
+        ;(out.spawns === NO_LIST ? (out.spawns = []) : out.spawns).push(req)
       },
     }
     // init() is deferred to the first step (stepDirect). Run here, it would see the part at the origin with dt 0
@@ -1110,18 +1118,18 @@ export function stepDirect(handle: number, input: BehaviorInput, dt: number): Be
     inst.inUsed.links = input.used === true && Array.isArray(input.usedLinks) ? input.usedLinks : []
     inst.inConveyorSpeeds.v = input.conveyorSpeeds ?? EMPTY_SPEEDS // ref-swap (host rebuilds the map once per tick)
     inst.out.sv[0] = inst.out.sv[1] = inst.out.sv[2] = 0
-    inst.out.tags = {}
-    inst.out.joints = {}
-    inst.out.grips = {}
-    inst.out.lamps = {}
-    inst.out.values = {}
+    inst.out.tags = NO_OUT
+    inst.out.joints = NO_OUT
+    inst.out.grips = NO_OUT
+    inst.out.lamps = NO_OUT
+    inst.out.values = NO_OUT
     // cleared every tick like the rest: a display the part stops publishing must go blank, not stale. A
     // panel that keeps showing the last number after its feed dies would misreport the line.
-    inst.out.displays = {}
-    inst.out.subPoses = {}
-    inst.out.spawns = []
-    inst.out.despawns = []
-    inst.out.cargo = []
+    inst.out.displays = NO_OUT
+    inst.out.subPoses = NO_OUT
+    inst.out.spawns = NO_LIST
+    inst.out.despawns = NO_LIST
+    inst.out.cargo = NO_LIST
     inst.out.drive = null
     inst.out.arc = null
     inst.out.deckSpeed = null
@@ -1150,7 +1158,8 @@ export function stepDirect(handle: number, input: BehaviorInput, dt: number): Be
     // the servos run after the tick's commands, so a command takes effect this tick, and each poses its joint
     for (const [name, ax] of inst.servos) {
       stepAxis(ax, dt)
-      inst.out.joints[name] = axisPosition(ax)
+      const posed = inst.out
+      ;(posed.joints === NO_OUT ? (posed.joints = {}) : posed.joints)[name] = axisPosition(ax)
     }
     if (timed) {
       perf.tagsMs += t1 - t0

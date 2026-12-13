@@ -763,7 +763,9 @@ export class SimWorld implements SimCore<BoxFrame> {
           if (b.copyDecks) b.copySpeeds = parsed.copySpeeds ?? {}
         }
         // a behavior's tag writes are captured for any part (deck or rig): the part→PLC half of the bus.
-        const written = parsed.tags ?? {}
+        // (copied before the travel count is added: an output table is the runtime's, and one the part did not write
+        // is shared by every part)
+        const written = parsed.travel !== undefined ? { ...parsed.tags } : (parsed.tags ?? {})
         // ctx.countTravel: this step's travel, at the speed the part just gave. A call that did not ask stops the count.
         if (parsed.travel !== undefined) {
           const tr = (b.travel ??= newTravelCount())
