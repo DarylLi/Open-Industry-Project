@@ -60,7 +60,7 @@ import { resolvePartParams } from './parts/partScript'
 import { movedBy, restDecks } from './rig/rigDecks'
 import { qApply, type RigParams } from './rig/rigPose'
 import { rigSolids } from './rig/rigSolids'
-import { isRobot, robotClashes, ROBOT_LOAD } from './robot/robotClearance'
+import { isRobot, robotClashes, robotUnfollowableLines, ROBOT_LOAD } from './robot/robotClearance'
 import type { PartInstance, SdkPartParams } from './types'
 
 /**
@@ -95,8 +95,9 @@ export interface LayoutFinding {
    *  and is not mated (a warning). 'tilted': a conveyor is pitched or rolled, and its joins, guards and
    *  flow are worked out level (a warning). 'headOn': two conveyors mated end to end both discharge there (a
    *  warning). 'inLane': a fixed solid stands in another part's conveying lane (a warning). 'robotClash': a robot's
-   *  arm passes through another part's solids where its taught motion takes it (a warning). */
-  kind: 'unseated' | 'column' | 'feed' | 'endJoinSide' | 'nearMiss' | 'tilted' | 'headOn' | 'inLane' | 'robotClash'
+   *  arm passes through another part's solids where its taught motion takes it (a warning). 'robotLine': a robot's job
+   *  moves in a straight line its arm cannot follow, so the job stops at that step (a warning). */
+  kind: 'unseated' | 'column' | 'feed' | 'endJoinSide' | 'nearMiss' | 'tilted' | 'headOn' | 'inLane' | 'robotClash' | 'robotLine'
   /** 'error' fails the CLI; 'warning' is reported and does not (unless --strict) */
   severity: 'error' | 'warning'
   detail: string
@@ -714,7 +715,20 @@ function robotFindings(parts: readonly PartInstance[], products: ReturnType<type
   for (const robot of parts) {
     if (robot.type !== 'part' || !level(robot) || !isRobot(robot)) continue
     // what reaches it on the line graph is what it carries
-    const clashes = robotClashes(robot, parts, products.carried(robot.id)?.size ?? null)
+    const load = products.carried(robot.id)?.size ?? null
+    const clashes = robotClashes(robot, parts, load)
+    const name = typeof robot.name === 'string' && robot.name !== '' ? robot.name : undefined
+    const lines = robotUnfollowableLines(robot, load)
+    if (lines.length > 0) {
+      out.push({
+        partId: robot.id,
+        ...(name !== undefined ? { partName: name } : {}),
+        packageId: robot.packageId,
+        kind: 'robotLine',
+        severity: 'warning',
+        detail: `${lines.join('; ')}. The job stops at that step when it runs: teach the waypoint where the arm can reach it along the line, or make the move a joint move`,
+      })
+    }
     if (clashes.length === 0) continue
     const byPart = new Map<string, typeof clashes>()
     for (const c of clashes) {
@@ -732,7 +746,6 @@ function robotFindings(parts: readonly PartInstance[], products: ReturnType<type
       const who = first.link === ROBOT_LOAD ? 'the load it carries passes' : `its link "${first.link}" passes`
       return `${who} through the solid "${first.solid}" of ${nameOf(id)} ${first.where}${poses > 1 ? ` (and in ${poses - 1} more ${poses - 1 === 1 ? 'pose' : 'poses'} of its motion)` : ''}`
     })
-    const name = typeof robot.name === 'string' && robot.name !== '' ? robot.name : undefined
     out.push({
       partId: robot.id,
       ...(name !== undefined ? { partName: name } : {}),

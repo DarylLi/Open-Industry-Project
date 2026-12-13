@@ -32,6 +32,12 @@
 // profile with tick-exact braking. A corner is blended by overlap: a move to a via point reports done early, the next
 // move ramps up from the via pose while the old one runs on to its stop as a tail, and the arm sits at the sum. Each
 // joint's speed hands over instead of jumping, which rounds the corner.
+//
+// A move step can ask for a straight line instead (ROBOT_MOVE.line in its corner value): the grip point travels the
+// straight line to the target and the tool turns evenly on the way. The host solves the line to joint rows before the
+// move starts (robotLine.ts), and the move's one scalar is then the grip point's distance along it, on the same
+// trapezoidal profile, at a percent of `lineSpeed` (mm/s), slowed where a joint would pass its own speed or
+// acceleration. A line the arm cannot follow fails the step with the reason; it never turns into a joint move.
 
 import { hostCopy } from '../hostCopy'
 import type { RobotDeclaration } from '../parts/partPackage'
@@ -40,7 +46,8 @@ import { programCountOf } from '../parts/programRows'
 /** The job step vocabulary: a step is the row [job, op, a, b, c] of the `jobs` param, its job counted from 1 as the
  *  command tag counts it. A Move is [job, move, waypoint,
  *  corner, speed], its speed a percent of the `speed` param; a row with no fifth value, or one not above 0, moves at
- *  the whole of it, so a job written before a Move had a speed runs as it did. A Grip is [job, grip, on, check]:
+ *  the whole of it, so a job written before a Move had a speed runs as it did. Its corner is 0 (stop) or 1 (blend),
+ *  plus 2 for a straight line, whose speed is a percent of `lineSpeed` (ROBOT_MOVE); every Move kind takes it. A Grip is [job, grip, on, check]:
  *  with check 1 a closing grip must hold something within GRIP_SEC or the step fails. A Wait for is [job, waitFor,
  *  input, state, limit]: with a limit above 0 the step fails after that many seconds. A row without these values
  *  never fails. A Move by index is [job, moveIndexed, base, corner, speed]: a Move to waypoint base + the index, the
@@ -48,6 +55,15 @@ import { programCountOf } from '../parts/programRows'
  *  of a rack) taught as consecutive waypoints. A Move in pattern is [job, movePattern, waypoint, corner, speed]: a
  *  Move to the index's slot of the `pattern` grid laid from that waypoint, solved by the host (robotPattern.ts). */
 export const ROBOT_OP = { move: 1, grip: 2, wait: 3, waitFor: 4, setOutput: 5, moveIndexed: 6, movePattern: 7 } as const
+/** The flags of a move step's `corner` value (its fourth number), added together: `blend` rounds the corner into the
+ *  next move instead of stopping, `line` moves the grip point along a straight line (robotLine.ts) at a percent of
+ *  `lineSpeed` instead of moving the joints on one profile at a percent of `speed`. So 0 is Stop, 1 Blend, 2 a
+ *  straight line that stops, 3 a straight line that blends. */
+export const ROBOT_MOVE = { blend: 1, line: 2 } as const
+/** Does a move step's corner value ask for a straight line? */
+export const robotMoveIsLine = (corner: number): boolean => corner === 2 || corner === 3
+/** Does a move step's corner value ask for a blend? */
+export const robotMoveBlends = (corner: number): boolean => corner === 1 || corner === 3
 /** robot inputs and outputs, as `in1Tag`..`in4Tag` and `out1Tag`..`out4Tag` */
 export const ROBOT_IO_COUNT = 4
 
@@ -58,6 +74,8 @@ export const ROBOT_PARAMS = {
   jointSpeeds: 'numberList',
   jointAccels: 'numberList',
   blendDeg: 'number',
+  lineSpeed: 'number',
+  lineBlend: 'number',
   waypoints: 'numberList',
   waypointNames: 'string',
   blendWaypoints: 'numberList',
@@ -172,6 +190,18 @@ export interface RobotHost {
   /** the joint row that puts the grip on slot `index` of the pattern laid from waypoint row `row`, or why none does
    *  (robotPattern.ts). A host without it fails every Move in pattern. */
   slot?(row: readonly number[], index: number): { row: number[] } | { error: string }
+  /** the joint rows that move the grip point along the straight line from where row `from` puts it to where row `to`
+   *  does, or why the arm cannot follow it (robotLine.ts). A host without it fails every straight-line move. */
+  line?(from: readonly number[], to: readonly number[]): { path: RobotPath } | { error: string }
+}
+
+/** A straight line solved to joint rows: `count` rows (this controller's units) evenly spaced along `length` mm of the
+ *  grip point's path, the first the move's start and the last its end, and the most each joint turns per mm of it. */
+export interface RobotPath {
+  length: number
+  count: number
+  rows: Float64Array
+  rate: readonly number[]
 }
 
 export interface Robot {
@@ -190,6 +220,10 @@ const MAX_STEPS_PER_TICK = 64
 const GRIP_SEC = 0.3
 /** how near its first waypoint a joint must stand for At home, in Inspector units (degrees or millimetres) */
 const HOME_TOLERANCE = 0.05
+/** the grip point's top speed on a straight line (mm/s) and its corner blend window (mm), for a robot whose part
+ *  declares no `lineSpeed` or `lineBlend` */
+export const LINE_SPEED_MM = 250
+export const LINE_BLEND_MM = 20
 
 /** the joints a robot drives when its declaration names none */
 export function defaultRobotJoints(joints: readonly RobotJoint[]): string[] {
@@ -218,7 +252,8 @@ export function robotJobCount(rows: readonly (readonly number[])[], names: unkno
 }
 
 /** One move: its start pose, the signed change per joint, the dominant joint's distance, progress and path speed,
- *  and the share of the robot's joint speed it may reach (1 = all of it). */
+ *  and the share of the robot's joint speed it may reach (1 = all of it). A straight-line move carries its solved
+ *  `path`: its distance, progress and speed are then the grip point's, in mm, and `scale` a share of `lineSpeed`. */
 interface Segment {
   scale: number
   from: number[]
@@ -226,6 +261,16 @@ interface Segment {
   len: number
   prog: number
   vel: number
+  path?: RobotPath
+}
+
+/** joint `i` of a straight-line move's row at fraction `u` of its path, between the two solved rows around it */
+export function robotPathJoint(p: RobotPath, n: number, i: number, u: number): number {
+  const f = Math.min(Math.max(u, 0), 1) * (p.count - 1)
+  const k = Math.min(Math.floor(f), p.count - 2)
+  if (k < 0) return p.rows[i]!
+  const w = f - k
+  return p.rows[k * n + i]! + (p.rows[(k + 1) * n + i]! - p.rows[k * n + i]!) * w
 }
 
 /** Build the controller for `decl` over the rig's `rigJoints`. Throws when the declaration names a joint the rig lacks. */
@@ -301,11 +346,11 @@ export function createRobot(decl: RobotDecl, rigJoints: readonly RobotJoint[]): 
   const fraction = (s: Segment): number => (s.len > 1e-6 ? s.prog / s.len : 1)
 
   // Start a move to `tgt`, planned from where the previous move ENDS: a move still running becomes a tail and covers
-  // the difference.
-  const startMove = (tgt: readonly number[], scale = 1): void => {
-    if (seg.prog < seg.len) tails.push(seg)
+  // the difference. With `line`, the grip point goes there along a straight line the host solves; a line it cannot
+  // solve starts nothing, and its reason comes back.
+  const startMove = (tgt: readonly number[], scale = 1, line?: NonNullable<RobotHost['line']>): string | null => {
     const start = seg.from.map((f, i) => f + seg.span[i]!)
-    seg = segment(start, scale)
+    const goal = new Array<number>(n)
     for (let i = 0; i < n; i++) {
       const s = spec[i]!
       // A joint goes to the angle taught, so a joint with more than a turn of range ends on the turn it was taught on
@@ -315,11 +360,30 @@ export function createRobot(decl: RobotDecl, rigJoints: readonly RobotJoint[]): 
       const raw = tgt[i] ?? start[i]!
       const inside = (v: number): boolean => v >= s.min && v <= s.max
       const wrapped = s.revolute ? shortestPath(start[i]!, raw) : raw
-      const goal = inside(raw) ? raw : inside(wrapped) ? wrapped : Math.min(Math.max(raw, s.min), s.max)
-      seg.span[i] = goal - start[i]!
-      seg.len = Math.max(seg.len, Math.abs(seg.span[i]!))
+      goal[i] = inside(raw) ? raw : inside(wrapped) ? wrapped : Math.min(Math.max(raw, s.min), s.max)
     }
+    let path: RobotPath | undefined
+    if (line) {
+      const solved = line(start, goal)
+      if ('error' in solved) return solved.error
+      path = solved.path
+    }
+    if (seg.prog < seg.len) tails.push(seg)
+    seg = segment(start, scale)
+    if (path) {
+      // the line's end is the goal, or a revolute joint a whole turn from it where the arm gets there that way
+      seg.path = path
+      seg.len = path.length
+      for (let i = 0; i < n; i++) seg.span[i] = path.rows[(path.count - 1) * n + i]! - start[i]!
+    } else {
+      for (let i = 0; i < n; i++) {
+        seg.span[i] = goal[i]! - start[i]!
+        seg.len = Math.max(seg.len, Math.abs(seg.span[i]!))
+      }
+    }
+    return null
   }
+  const noLine = (): { error: string } => ({ error: 'this host does not solve straight lines' })
 
   // The most a move's dominant joint may do (a speed or an acceleration) so that no joint passes its own limit.
   // `own` is the joints' own limits (a value not above 0 stands for `all`). Every joint covers its share of the
@@ -337,16 +401,30 @@ export function createRobot(decl: RobotDecl, rigJoints: readonly RobotJoint[]): 
     return Number.isFinite(most) ? most : all
   }
 
+  // The most a straight-line move's grip point may do (mm/s, or mm/s²) so that no joint passes its own limit, taking
+  // `line` as its own cap: a joint that turns `rate` per mm of the line turns rate × v at a grip speed v, so near a
+  // singularity, where a wrist joint turns fast for little travel, the grip slows.
+  const pathLimit = (p: RobotPath, own: readonly number[] | undefined, all: number, line: number): number => {
+    let most = line
+    for (let i = 0; i < n; i++) {
+      const rate = p.rate[i]!
+      if (rate <= 0) continue
+      const v = own?.[i]
+      most = Math.min(most, (typeof v === 'number' && v > 0 ? v : all) / rate)
+    }
+    return Number.isFinite(most) ? most : all
+  }
+
   // A move is over at a via point once inside the blend window (capped at a third of the move, so a short via leg
-  // can't hand off before it has begun), and at a stop once everything is still.
-  const moveOver = (via: boolean, blend: number): boolean => {
+  // can't hand off before it has begun), and at a stop once everything is still. A straight line's window is in mm.
+  const moveOver = (via: boolean, blend: number, lineBlend: number): boolean => {
     const remain = seg.len - seg.prog
-    return via ? remain <= Math.min(blend, seg.len / 3) : remain <= 0 && tails.length === 0
+    return via ? remain <= Math.min(seg.path ? lineBlend : blend, seg.len / 3) : remain <= 0 && tails.length === 0
   }
 
   // Run the active job's steps as far as this tick allows: instant steps (grip, set) chain on, a move, a wait or a
   // wait-for holds the job until it is done.
-  const runJob = (io: RobotIo, poses: readonly (readonly number[])[], blend: number, host: RobotHost | undefined): void => {
+  const runJob = (io: RobotIo, poses: readonly (readonly number[])[], blend: number, lineBlend: number, host: RobotHost | undefined): void => {
     // a failed step ends the job there, and latches when the part names a tag that shows or clears it
     const fail = (what: string, why: string): void => {
       host?.failed?.(`job ${job} step ${pc + 1} (${what}) failed: ${why}. The job ended there`)
@@ -360,26 +438,26 @@ export function createRobot(decl: RobotDecl, rigJoints: readonly RobotJoint[]): 
         if (!started) {
           const to = op === ROBOT_OP.moveIndexed ? a + index : a
           const pose = poses[to]
+          const what = `${op === ROBOT_OP.moveIndexed ? `move to waypoint ${a} + index ${index}` : `move to waypoint ${a}`}${robotMoveIsLine(b) ? ' in a straight line' : ''}`
           // a step whose waypoint is gone fails: the arm stays put rather than guessing a pose
-          if (!Number.isInteger(to) || !pose) {
-            const what = op === ROBOT_OP.moveIndexed ? `move to waypoint ${a} + index ${index}` : `move to waypoint ${a}`
-            return fail(what, `the robot has no waypoint ${to} (it has ${poses.length})`)
-          }
-          startMove(pose, c > 0 ? Math.min(c, 100) / 100 : 1)
+          if (!Number.isInteger(to) || !pose) return fail(what, `the robot has no waypoint ${to} (it has ${poses.length})`)
+          const why = startMove(pose, c > 0 ? Math.min(c, 100) / 100 : 1, robotMoveIsLine(b) ? (host?.line ?? noLine) : undefined)
+          if (why !== null) return fail(what, why)
           started = true
         }
-        if (!moveOver(b === 1, blend)) return
+        if (!moveOver(robotMoveBlends(b), blend, lineBlend)) return
       } else if (op === ROBOT_OP.movePattern) {
         if (!started) {
-          const what = `move to slot ${index} of the pattern from waypoint ${a}`
+          const what = `move to slot ${index} of the pattern from waypoint ${a}${robotMoveIsLine(b) ? ' in a straight line' : ''}`
           const taught = Number.isInteger(a) ? poses[a] : undefined
           if (!taught) return fail(what, `the robot has no waypoint ${a} (it has ${poses.length})`)
           const slot = host?.slot ? host.slot(taught, index) : { error: 'this host does not solve patterns' }
           if ('error' in slot) return fail(what, slot.error)
-          startMove(slot.row, c > 0 ? Math.min(c, 100) / 100 : 1)
+          const why = startMove(slot.row, c > 0 ? Math.min(c, 100) / 100 : 1, robotMoveIsLine(b) ? (host?.line ?? noLine) : undefined)
+          if (why !== null) return fail(what, why)
           started = true
         }
-        if (!moveOver(b === 1, blend)) return
+        if (!moveOver(robotMoveBlends(b), blend, lineBlend)) return
       } else if (op === ROBOT_OP.grip) {
         gripClosed = a === 1
         // A checked grip waits for the hold, which the host reports a tick or two after the grip closes, and fails
@@ -449,6 +527,7 @@ export function createRobot(decl: RobotDecl, rigJoints: readonly RobotJoint[]): 
     const enabled = !stopped && host?.hold !== true && (!io.tagDriven(enableTag) || io.readTag(enableTag))
     const dt = io.dt
     const blend = num('blendDeg', 12)
+    const lineBlend = num('lineBlend', LINE_BLEND_MM)
 
     // the first tick seeds the arm at its idle pose, so a placed robot and one waiting for its first Execute rest
     // where the author set it
@@ -512,26 +591,36 @@ export function createRobot(decl: RobotDecl, rigJoints: readonly RobotJoint[]): 
       }
     }
     if (jobs === 0) gripClosed = io.readTag(tagName(P.gripperTag))
-    if (job >= 0 && enabled) runJob(io, poses, blend, host)
+    if (job >= 0 && enabled) runJob(io, poses, blend, lineBlend, host)
 
-    // Each move is capped at its own share of `speed`. The tails' speeds come off the new move's cap, so no joint
-    // passes that through a blend. Not enabled, every move brakes to a stop where it is.
+    // Each move is capped at its own share of `speed` (a straight line at its share of `lineSpeed`, slowed where a
+    // joint would pass its own limit). The tails' speeds come off the new move's cap, so no joint passes that through a
+    // blend. Not enabled, every move brakes to a stop where it is.
     const accel = num('accel', 720)
     const speed = num('speed', 120)
+    const lineSpeed = num('lineSpeed', LINE_SPEED_MM)
     const ownSpeeds = numberRows(P.jointSpeeds)[0]
     const ownAccels = numberRows(P.jointAccels)[0]
-    const vMaxOf = (s: Segment): number => (enabled ? moveLimit(s, ownSpeeds, speed) : 0)
+    const capOf = (s: Segment): number => (s.path ? pathLimit(s.path, ownSpeeds, speed, lineSpeed) : moveLimit(s, ownSpeeds, speed))
+    const accelOf = (s: Segment): number => (s.path ? pathLimit(s.path, ownAccels, accel, Infinity) : moveLimit(s, ownAccels, accel))
+    const vMaxOf = (s: Segment): number => (enabled ? capOf(s) : 0)
+    // A blend that involves a straight line counts each tail as the share of its own cap it is running at, since a
+    // line's speed is in mm/s and a joint move's in joint units; between joint moves the speeds share their unit.
+    const mixed = seg.path !== undefined || tails.some((t) => t.path !== undefined)
     let tailVel = 0
     for (const t of tails) {
-      advance(t, vMaxOf(t) * t.scale, moveLimit(t, ownAccels, accel), dt, io)
-      tailVel += t.vel
+      advance(t, vMaxOf(t) * t.scale, accelOf(t), dt, io)
+      const cap = mixed ? capOf(t) : 0
+      tailVel += mixed ? (cap > 0 ? (t.vel / cap) * capOf(seg) : 0) : t.vel
     }
-    advance(seg, Math.max(vMaxOf(seg) * seg.scale - tailVel, 0), moveLimit(seg, ownAccels, accel), dt, io)
+    advance(seg, Math.max(vMaxOf(seg) * seg.scale - tailVel, 0), accelOf(seg), dt, io)
     const u = fraction(seg)
-    for (let i = 0; i < n; i++) cur[i] = seg.from[i]! + seg.span[i]! * u
+    if (seg.path) for (let i = 0; i < n; i++) cur[i] = robotPathJoint(seg.path, n, i, u)
+    else for (let i = 0; i < n; i++) cur[i] = seg.from[i]! + seg.span[i]! * u
     for (const t of tails) {
       const tu = fraction(t)
-      for (let i = 0; i < n; i++) cur[i] = cur[i]! + t.span[i]! * (tu - 1)
+      if (t.path) for (let i = 0; i < n; i++) cur[i] = cur[i]! + robotPathJoint(t.path, n, i, tu) - (t.from[i]! + t.span[i]!)
+      else for (let i = 0; i < n; i++) cur[i] = cur[i]! + t.span[i]! * (tu - 1)
     }
     tails = tails.filter((t) => t.prog < t.len)
 
@@ -540,7 +629,7 @@ export function createRobot(decl: RobotDecl, rigJoints: readonly RobotJoint[]): 
 
     // Done once the job has run its last step (a job ending on a pass-through move hands off as it rounds it), or the
     // single move is over. MIN_MOVE_SEC keeps one that would finish inside a PLC scan visible.
-    const over = job >= 0 ? pc >= steps.length : moveOver(numberRows(P.blendWaypoints).some((r) => r[0] === target), blend)
+    const over = job >= 0 ? pc >= steps.length : moveOver(numberRows(P.blendWaypoints).some((r) => r[0] === target), blend, lineBlend)
     if (moving && over && busySec >= MIN_MOVE_SEC) {
       moving = false
       ended = true

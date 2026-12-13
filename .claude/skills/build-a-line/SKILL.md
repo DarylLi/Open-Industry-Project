@@ -54,6 +54,9 @@ a hand-written pose or param skips them.
   conveyor's frame or guard without stopping, so a test does not show it.
   `check-layout` warns, and `solve_robot_pose` / `solve-robot-pose` answer `passesThrough` for each pose you teach.
   An imported arm often idles lying flat at the height of the conveyors: teach its `pose` row clear of them.
+- A plain Move swings the joints, and the tool strays from the straight line between two waypoints. Where the tool
+  must keep to a line (lowering into a case or a slot, lifting out of one), make that Move a straight line: corner 2
+  (3 to blend), the Inspector's Path "Straight". Teach the point above and the point inside, not via points between.
 - After seating a run, read the line's graph (`get_line`, `check-layout --graph`): each join you meant should be
   there, in the direction cargo travels, with each spawner on its conveyor (`feeds`) and each sink on its lane
   (`sinks`). The parts nothing feeds, and those that feed nothing, should be only the ones a person serves, or a robot whose jobs are not taught yet: a taught job shows as `picks`

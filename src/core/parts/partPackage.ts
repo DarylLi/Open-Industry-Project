@@ -900,8 +900,10 @@ export interface RobotDeclaration {
  * profile, and writes the joints, grip, lamp, Done tag and outputs. It reads the part's params by fixed names, which the
  * part declares like any other params: `speed`, `accel`, `jointSpeeds` and `jointAccels` (optional, one row with a
  * value per joint: that joint's own limit in place of `speed` or `accel`, 0 for none; a move runs as fast as its
- * slowest joint allows), `blendDeg`, `waypoints`, `waypointNames`, `blendWaypoints`,
- * `jobs` (rows `[job, op, a, b, c]`, the job counted from 1 as the command tag sends it: op 1 Move to waypoint a, b = 1 to blend, c the percent of `speed`; 2 Grip, a = 1
+ * slowest joint allows), `blendDeg`, `lineSpeed` (mm/s) and `lineBlend` (mm) for straight-line moves, `waypoints`,
+ * `waypointNames`, `blendWaypoints`,
+ * `jobs` (rows `[job, op, a, b, c]`, the job counted from 1 as the command tag sends it: op 1 Move to waypoint a, b = 1 to blend,
+ * plus 2 to move the grip point along a straight line, c the percent of `speed` (of `lineSpeed` on a line); 2 Grip, a = 1
  * on, b = 1 to fail when it closes on nothing; 3 Wait a seconds; 4 Wait for input a + 1 to read b, failing after c
  * seconds when c is above 0; 5 Set output a + 1 to b; 6 Move to waypoint a + the index, as op 1, the index being the
  * value `indexTag` held when Execute started the job; 7 Move to slot `index` of the `pattern` grid laid from
@@ -909,8 +911,8 @@ export interface RobotDeclaration {
  * layer height mm, turn °, in the robot's frame), `pose` (the idle pose), and the tags `commandTag`,
  * `indexTag`, `executeTag`, `doneTag` (true once a job or move has ended, until the next Execute is taken), `enableTag`, `gripperTag`, `in1Tag`..`in4Tag`, `out1Tag`..`out4Tag`, and the status tags
  * `readyTag` (enabled, idle, no fault), `busyTag` (a job or move is running), `homeTag` (standing still at the first
- * waypoint), `faultTag` and `resetTag`. A step that fails (a Move whose waypoint is gone, a Wait for past its limit, a
- * checked Grip holding nothing) stops the job there. With `faultTag` or `resetTag` named the failure latches: Fault
+ * waypoint), `faultTag` and `resetTag`. A step that fails (a Move whose waypoint is gone, a straight line the arm
+ * cannot follow, a Wait for past its limit, a checked Grip holding nothing) stops the job there. With `faultTag` or `resetTag` named the failure latches: Fault
  * reads true, Done and Ready false, and Execute is ignored until Reset rises (with no `resetTag`, the next Execute
  * clears it and starts). With neither named the job ends at that step. `stopTag` is the robot's safety stop circuit,
  * true while closed and closed until a program drives it: when it opens the arm brakes to a stop, the job holds at the

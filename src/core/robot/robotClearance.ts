@@ -19,8 +19,9 @@ import { movedBy, restDecks } from '../rig/rigDecks'
 import { jointLimits, qApply, rigWorldPoses, type Quat, type RigParams, type Vec3 } from '../rig/rigPose'
 import { rigSolids } from '../rig/rigSolids'
 import type { PartInstance } from '../types'
-import { ROBOT_OP, robotUnit, type RobotDecl } from './robotController'
+import { ROBOT_OP, robotMoveIsLine, robotUnit, type RobotDecl, type RobotPath } from './robotController'
 import { robotDeclOfScript, robotKinematicsOf, type RobotKinematics } from './robotIk'
+import { robotLineSolver, robotPathRow } from './robotLine'
 import { robotPatternOf, robotPatternSlots, robotSlotSolver } from './robotPattern'
 
 /** a box in the world: centre, half extents along its own axes, and those axes */
@@ -66,8 +67,21 @@ export interface RobotPose {
   /** a stretch of a move that starts here: the farthest (m) any point travels over it, and where it runs, to sample
    *  it finely when the arm grown by `sweep` meets a solid */
   sweep?: number
-  stretch?: { from: readonly number[]; goal: readonly number[]; t0: number; t1: number }
+  stretch?: Stretch
 }
+
+/** A part of a move, from fraction t0 to t1 of it: joint-interpolated from `from` to `goal`, or along a straight-line
+ *  move's solved `path`. */
+interface Stretch {
+  from: readonly number[]
+  goal: readonly number[]
+  path?: RobotPath
+  t0: number
+  t1: number
+}
+
+/** the joint row a stretch's move stands at, at fraction `t` of the move */
+const stretchRow = (s: Stretch, t: number): number[] => (s.path ? robotPathRow(s.path, t) : s.from.map((f, i) => f + (s.goal[i]! - f) * t))
 
 /** the `link` of a clash made by the load the robot carries, not by the arm */
 export const ROBOT_LOAD = '(load)'
@@ -357,9 +371,11 @@ function jointReach(arm: Arm, load: Vec3 | null): number[] {
  * The poses a robot's taught motion takes it through: its idle pose, every waypoint, every slot of a Move in pattern,
  * and the moves of each job, sampled. A job's first move is taken from the idle pose and from where each job ends,
  * since a program may run them in any order. A Move by index is read at its base waypoint only: the index is the
- * program's. A move made after a Grip closes and before it opens is `holding`, and so is where it ends.
+ * program's. A move made after a Grip closes and before it opens is `holding`, and so is where it ends. A straight-line
+ * move is read along the path the controller solves for it (robotLine.ts); one the arm cannot follow goes into
+ * `unfollowable`, naming its job and step, and is not sampled.
  */
-export function robotPoses(arm: Arm, load: Vec3 | null = null): RobotPose[] {
+export function robotPoses(arm: Arm, load: Vec3 | null = null, unfollowable: string[] = []): RobotPose[] {
   const { kin, params } = arm
   const reach = jointReach(arm, load)
   const n = kin.joints.length
@@ -372,6 +388,7 @@ export function robotPoses(arm: Arm, load: Vec3 | null = null): RobotPose[] {
 
   const decl = declOf.get(arm.pkg) ?? robotDeclOfScript(arm.pkg.behavior)
   const slot = decl ? robotSlotSolver(arm.pkg.geometry, decl, params) : null
+  const line = decl ? robotLineSolver(arm.pkg.geometry, decl, params) : null
   const pattern = robotPatternOf(params)
   const slots = pattern ? Math.min(robotPatternSlots(pattern), MAX_SLOTS) : 0
   const limits = kin.joints.map((j) => {
@@ -398,24 +415,26 @@ export function robotPoses(arm: Arm, load: Vec3 | null = null): RobotPose[] {
     if (!jobs.has(job)) jobs.set(job, [])
     jobs.get(job)!.push(r)
   }
-  type Target = { row: number[]; name: string; holding?: boolean }
+  /** a place a job moves to; `line` when the move there runs straight, with the job step that asks for it (from 1) */
+  type Target = { row: number[]; name: string; holding?: boolean; line?: number }
   const runs: { job: number; label: string; targets: Target[] }[] = []
   for (const [job, steps] of [...jobs].sort((a, b) => a[0] - b[0])) {
     const patterned = steps.some((s) => s[1] === ROBOT_OP.movePattern)
     for (let index = 0; index < (patterned ? Math.max(slots, 1) : 1); index++) {
       const targets: Target[] = []
       let holding = false
-      for (const [, op, a = 0] of steps) {
+      for (const [k, [, op, a = 0, corner = 0]] of steps.entries()) {
+        const straight = robotMoveIsLine(corner) ? { line: k + 1 } : {}
         if (op === ROBOT_OP.grip) holding = a === 1
         if (op === ROBOT_OP.move || op === ROBOT_OP.moveIndexed) {
           const row = waypoints[a]
-          if (row) targets.push({ row, name: wpName(a), holding })
+          if (row) targets.push({ row, name: wpName(a), holding, ...straight })
         } else if (op === ROBOT_OP.movePattern && slot) {
           const taught = waypoints[a]
           if (!taught) continue
           const s = slot(taught, index)
           if ('row' in s) {
-            targets.push({ row: s.row, name: `slot ${index} of ${wpName(a)}`, holding })
+            targets.push({ row: s.row, name: `slot ${index} of ${wpName(a)}`, holding, ...straight })
             if (index > 0) out.push({ where: `at slot ${index} of ${wpName(a)}`, row: s.row })
           }
         }
@@ -426,22 +445,47 @@ export function robotPoses(arm: Arm, load: Vec3 | null = null): RobotPose[] {
   // a job starts with its grip open, wherever it starts from
   const starts: Target[] = [{ row: [...rest], name: 'rest' }]
   for (const run of runs) starts.push({ ...run.targets[run.targets.length - 1]!, holding: false })
-  const sample = (from: Target, to: Target, label: string): number[] => {
-    const goal = landing(from.row, to.row)
-    // the farthest any point travels over the move: each joint's turn (radians, or metres) times its reach
+  /** the farthest (m) any point travels from row a to row b: each joint's turn (radians, or metres) times its reach */
+  const travelOf = (a: readonly number[], b: readonly number[]): number => {
     let travel = 0
-    goal.forEach((g, i) => {
-      const d = Math.abs(g - (from.row[i] ?? 0))
+    b.forEach((g, i) => {
+      const d = Math.abs(g - (a[i] ?? 0))
       travel += kin.joints[i]!.type === 'prismatic' ? d / 1000 : ((d * Math.PI) / 180) * reach[i]!
     })
+    return travel
+  }
+  const sample = (from: Target, to: Target, label: string): number[] => {
+    let goal = landing(from.row, to.row)
+    // a straight-line move runs the solved path; one the arm cannot follow fails at that step when the job runs
+    let path: RobotPath | undefined
+    if (to.line !== undefined && line) {
+      const solved = line(from.row, goal)
+      if ('error' in solved) {
+        unfollowable.push(`${label}, step ${to.line}: the straight line from ${from.name} to ${to.name} cannot be followed (${solved.error})`)
+        return goal
+      }
+      path = solved.path
+      goal = robotPathRow(path, 1)
+    }
+    // along a line, the joints' travel between its solved rows, summed
+    let travel = path ? 0 : travelOf(from.row, goal)
+    if (path) {
+      let prev = robotPathRow(path, 0)
+      for (let k = 1; k < path.count; k++) {
+        const row = robotPathRow(path, k / (path.count - 1))
+        travel += travelOf(prev, row)
+        prev = row
+      }
+    }
     const stretches = Math.min(MAX_SAMPLES, Math.max(1, Math.ceil(travel / STRETCH)))
     const carrying = to.holding === true
     const where = carrying ? `moving from ${from.name} to ${to.name} in ${label}, carrying its load` : `moving from ${from.name} to ${to.name} in ${label}`
-    const at = (t: number): number[] => from.row.map((f, i) => f + (goal[i]! - f) * t)
+    const whole: Stretch = { from: from.row, goal, ...(path ? { path } : {}), t0: 0, t1: 1 }
+    const at = (t: number): number[] => stretchRow(whole, t)
     for (let s = 0; s < stretches; s++) {
       const t0 = s / stretches
       const t1 = (s + 1) / stretches
-      out.push({ where, row: at(t0), sweep: travel / stretches, stretch: { from: from.row, goal, t0, t1 }, ...(carrying ? { holding: true } : {}) })
+      out.push({ where, row: at(t0), sweep: travel / stretches, stretch: { ...whole, t0, t1 }, ...(carrying ? { holding: true } : {}) })
     }
     // a move that carries a load is checked where it ends too: the waypoints are listed without it
     if (carrying) out.push({ where, row: at(1), holding: true })
@@ -476,7 +520,7 @@ type Posed = { pose: RobotPose; solids: ReturnType<typeof placed>; local?: Local
 // Kept per object a scene edit replaces only for the parts it touches: Problems runs this check on every edit. The
 // arm's poses (most of the cost: a pattern's slots are solved by inverse kinematics) are kept by its params object
 // and package, so dragging the robot only places them again, and a part's solids by the part and its package.
-const posedOf = new WeakMap<object, { pkg: PartPackage; load: string; local: LocalPose[] }>()
+const posedOf = new WeakMap<object, { pkg: PartPackage; load: string; local: LocalPose[]; unfollowable: string[] }>()
 const obstaclesKept = new WeakMap<PartInstance, { pkg: PartPackage; solids: Obstacle[] }>()
 
 function keptObstacles(part: PartInstance, pkg: PartPackage): Obstacle[] {
@@ -539,14 +583,14 @@ function clashesOfPosed(arm: Arm, all: Posed, parts: readonly PartInstance[], lo
     })
     if (!meets) continue
     // near a solid: sample it finely, kept with the pose (the samples are in the robot's frame, so a drag reuses them)
-    const { from, goal, t0, t1 } = pose.stretch
+    const { t0, t1 } = pose.stretch
     let fine = local?.fine
     if (!fine) {
       const n = Math.min(MAX_SAMPLES, Math.ceil(grow / SAMPLE_STEP))
       fine = []
       for (let j = 0; j < n; j++) {
         const t = t0 + ((t1 - t0) * j) / n
-        fine.push(poseSolidsLocal(arm, { where: pose.where, row: from.map((f, i) => f + (goal[i]! - f) * t), ...(pose.holding ? { holding: true } : {}) }, load))
+        fine.push(poseSolidsLocal(arm, { where: pose.where, row: stretchRow(pose.stretch, t), ...(pose.holding ? { holding: true } : {}) }, load))
       }
       if (local) local.fine = fine
     }
@@ -561,14 +605,28 @@ function clashesOfPosed(arm: Arm, all: Posed, parts: readonly PartInstance[], lo
 export function robotClashes(robot: PartInstance, parts: readonly PartInstance[], load: Vec3 | null = null): RobotClash[] {
   const arm = armOf(robot)
   if (!arm) return []
-  const key: object = robot.params ?? robot
+  const kept = keptPoses(arm, load)
+  return clashesOfPosed(arm, kept.local.map((p) => ({ pose: p.pose, solids: placed(arm, p.solids), local: p })), parts, load)
+}
+
+function keptPoses(arm: Arm, load: Vec3 | null): { local: LocalPose[]; unfollowable: string[] } {
+  const key: object = arm.part.params ?? arm.part
   const loadKey = load ? load.join(',') : ''
   let kept = posedOf.get(key)
   if (!kept || kept.pkg !== arm.pkg || kept.load !== loadKey) {
-    kept = { pkg: arm.pkg, load: loadKey, local: robotPoses(arm, load).map((p) => ({ pose: p, solids: poseSolidsLocal(arm, p, load) })) }
+    const unfollowable: string[] = []
+    const local = robotPoses(arm, load, unfollowable).map((p) => ({ pose: p, solids: poseSolidsLocal(arm, p, load) }))
+    kept = { pkg: arm.pkg, load: loadKey, local, unfollowable }
     posedOf.set(key, kept)
   }
-  return clashesOfPosed(arm, kept.local.map((p) => ({ pose: p.pose, solids: placed(arm, p.solids), local: p })), parts, load)
+  return kept
+}
+
+/** The straight-line moves a robot's jobs make that its arm cannot follow, one line each naming the job and step. The
+ *  run fails that step; this says so where the job is taught. Empty for a part that is not a robot. */
+export function robotUnfollowableLines(robot: PartInstance, load: Vec3 | null = null): string[] {
+  const arm = armOf(robot)
+  return arm ? keptPoses(arm, load).unfollowable : []
 }
 
 /** Where one joint row puts a robot's arm through another part's solids (solve-robot-pose's answer). */

@@ -3,12 +3,19 @@
 // script is a declaration: a part made today runs tomorrow's controller.
 
 import type { ParamSchema } from '../parts/partApi'
-import { ROBOT_IO_COUNT, ROBOT_OP, robotUnit, type RobotDecl, type RobotJoint } from './robotController'
+import { LINE_BLEND_MM, LINE_SPEED_MM, ROBOT_IO_COUNT, ROBOT_OP, robotUnit, type RobotDecl, type RobotJoint } from './robotController'
 import { ROBOT_TOOL_DEFAULTS } from './robotTools'
 
 const ON_OFF = [
   { value: 1, label: 'On' },
   { value: 0, label: 'Off' },
+]
+// a move's path and corner, the flags ROBOT_MOVE adds together
+const PATH_OPTIONS = [
+  { value: 0, label: 'Stop' },
+  { value: 1, label: 'Blend' },
+  { value: 2, label: 'Straight, stop' },
+  { value: 3, label: 'Straight, blend' },
 ]
 const ioOptions = (word: string, prefix: string) =>
   Array.from({ length: ROBOT_IO_COUNT }, (_, i) => ({ value: i, label: `${word} ${i + 1}`, param: `${prefix}${i + 1}Tag` }))
@@ -46,10 +53,10 @@ export function robotParams(joints: readonly RobotJoint[], opts: RobotPartOption
     {
       code: ROBOT_OP.move,
       label: 'Move',
-      desc: 'Move the arm to a waypoint. Stop arrives exactly and stands still; Blend rounds the corner and carries on into the next move. Speed is a percent of the joint speed: lower it to come down onto a pick or a place.',
+      desc: 'Move the arm to a waypoint. Stop arrives exactly and stands still; Blend rounds the corner and carries on into the next move. Straight moves the tool along a straight line, as lowering into a case or onto a pick needs, where a plain move swings the joints and the tool can stray from the line; a line the arm cannot follow is a fault and the job stops there. Speed is a percent of the joint speed, or of the line speed on a straight path: lower it to come down onto a pick or a place.',
       args: [
         { kind: 'row', of: 'waypoints', label: 'To' },
-        { kind: 'choice', label: 'Corner', options: [{ value: 0, label: 'Stop' }, { value: 1, label: 'Blend' }] },
+        { kind: 'choice', label: 'Path', options: PATH_OPTIONS },
         { kind: 'number', label: 'Speed', unit: '%', min: 1, max: 100, step: 5, default: 100 },
       ],
     },
@@ -59,7 +66,7 @@ export function robotParams(joints: readonly RobotJoint[], opts: RobotPartOption
       desc: 'Move to the waypoint that many rows after the one named here, the number on the index tag when Execute started the job. Teach a row of places (the slots of a pallet, the lanes of a rack) as consecutive waypoints, and one job serves them all.',
       args: [
         { kind: 'row', of: 'waypoints', label: 'First' },
-        { kind: 'choice', label: 'Corner', options: [{ value: 0, label: 'Stop' }, { value: 1, label: 'Blend' }] },
+        { kind: 'choice', label: 'Path', options: PATH_OPTIONS },
         { kind: 'number', label: 'Speed', unit: '%', min: 1, max: 100, step: 5, default: 100 },
       ],
     },
@@ -69,7 +76,7 @@ export function robotParams(joints: readonly RobotJoint[], opts: RobotPartOption
       desc: 'Move to one slot of the pattern grid laid from the waypoint named here, the slot being the number on the index tag when Execute started the job. The tool keeps the turn it has at that waypoint, and the arm its configuration. A slot the arm cannot reach that way is a fault and the job stops there. Teach the first slot (and one above it for the approach) and one job stacks the whole pallet.',
       args: [
         { kind: 'row', of: 'waypoints', label: 'From' },
-        { kind: 'choice', label: 'Corner', options: [{ value: 0, label: 'Stop' }, { value: 1, label: 'Blend' }] },
+        { kind: 'choice', label: 'Path', options: PATH_OPTIONS },
         { kind: 'number', label: 'Speed', unit: '%', min: 1, max: 100, step: 5, default: 100 },
       ],
     },
@@ -95,6 +102,8 @@ export function robotParams(joints: readonly RobotJoint[], opts: RobotPartOption
     jointSpeeds: { type: 'numberList', rows: 1, columns, arity, default: [speeds], label: 'Speed per joint (°/s)', group: 'Motion', desc: 'A top speed for each joint, where the arm has joints slower or faster than the rest. 0 leaves a joint at the Joint speed. A move runs as fast as its slowest joint allows.' },
     jointAccels: { type: 'numberList', rows: 1, columns, arity, default: [joints.map(() => 0)], label: 'Accel per joint (°/s²)', group: 'Motion', desc: 'An acceleration for each joint. 0 leaves a joint at the Joint accel.' },
     blendDeg: { type: 'number', unit: '°', default: 10, min: 0, max: 60, step: 1, label: 'Corner blend', group: 'Motion', desc: 'How far before a via point the arm starts cutting the corner. The arm caps it at a third of the move.' },
+    lineSpeed: { type: 'number', default: LINE_SPEED_MM, min: 1, max: 2000, step: 10, label: 'Line speed (mm/s)', group: 'Motion', desc: 'Top speed of the tool along a straight-line move. The tool slows where a joint would pass its own speed.' },
+    lineBlend: { type: 'number', unit: 'mm', default: LINE_BLEND_MM, min: 0, max: 500, step: 5, label: 'Line corner blend', group: 'Motion', desc: 'How far before the end of a straight-line move that blends the arm starts cutting the corner. The arm caps it at a third of the move.' },
     waypoints: { type: 'numberList', columns, arity, default: [home], rowNames: 'waypointNames', label: 'Waypoints', group: 'Motion', desc: 'The poses this robot knows, one row of joint positions each. Pose the arm with the viewport gizmo and use Capture Pose to add one.' },
     waypointNames: { type: 'string', default: 'Home', hidden: true, label: 'Waypoint names' },
     blendWaypoints: { type: 'numberList', rowsOf: 'waypoints', arity: 1, default: [], label: 'Pass-through waypoints (robots without jobs)', group: 'Motion', desc: 'For a robot with no jobs: the waypoints the arm only passes through, rounding the corner instead of stopping.' },

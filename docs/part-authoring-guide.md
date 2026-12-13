@@ -2137,7 +2137,7 @@ definePart({
   the command tag, pulses Execute and waits for Done; an Enable input holds the arm while the cell is unsafe. A robot
   with no jobs takes a waypoint row as the command and holds its grip from the gripper tag. A step is the row
   `[job, op, a, b, c]`; a Move is `[job, 1, waypoint, corner, speed]`, and a Move with no speed, or 0, runs at the
-  whole joint speed. The row's `job` is the number the command tag sends: command 1 runs the rows that start with 1,
+  whole joint speed. A corner of 2 or 3 moves the tool along a straight line (below). The row's `job` is the number the command tag sends: command 1 runs the rows that start with 1,
   and 0 on the command tag is no job. A row that starts with 0 is refused (`check-part` on a default, `add-part` and
   `edit-part` on `--params`). A command whose job has no rows runs nothing, and Busy drops at once.
 - **The other steps' rows**: Grip `[job, 2, close, check, 0]` (close 1 or open 0; check 1 = Must hold), Wait
@@ -2167,7 +2167,8 @@ definePart({
   never reads one left from before. The robot takes an Execute on its next step, so on a second job a program still
   reads the last job's Done on the scan that raises Execute: start waiting for Done from the scan after. To hold a
   start until the robot can take it, read `readyTag`, not Done.
-- **A Move's percent scales its speed, not its acceleration.** A move at 50 % tops out at half the joint speed and
+- **A Move's percent scales its speed, not its acceleration.** A move at 50 % tops out at half the joint speed (or
+  half `lineSpeed` on a straight line) and
   still ramps at the joint's full `accel` (or its `jointAccels` entry). To match a data sheet whose slower moves
   also ramp slower, lower `accel` for the whole robot.
 - **Status tags**, each optional, tell the program where the robot is without a timer: `readyTag` (enabled, idle and
@@ -2176,7 +2177,8 @@ definePart({
   conveyor" or "the tool is closed", put a Set output step after the step that gets there and read that output in
   the program (`out1Tag`..`out4Tag`). A robot with jobs has no tag for its tool: `gripperTag` is the input a robot
   without jobs takes its grip from.
-- **A step can fail**, and the job stops at it: a Move whose waypoint is gone, a Wait for with a limit
+- **A step can fail**, and the job stops at it: a Move whose waypoint is gone, a straight-line Move the arm cannot
+  follow, a Wait for with a limit
   (`[job, 4, input, state, seconds]`) that waited longer, and a Grip told to check its hold (`[job, 2, 1, 1, 0]`) that
   has nothing in it 0.3 s after closing. With `faultTag` or `resetTag` declared and named, the failure latches: Fault
   reads true, Done and Ready read false, and Execute is ignored until a rising edge on Reset. A robot with a Fault
@@ -2202,6 +2204,20 @@ definePart({
   gives each joint its own declares `jointSpeeds` and `jointAccels` as well, each a `numberList` with `rows: 1` and
   a column per joint (0 leaves a joint at `speed` or `accel`). A move then takes as long as its slowest joint
   needs, so a move's time is the largest of `travel / speed` over the joints, plus the ramps.
+- **A joint move does not keep the tool on a line.** Between two poses its grip point follows the curve the joints
+  trace, which strays from the straight line between them: tens of millimetres on a 0.3 m lower into a case. A
+  move's corner value takes 2 added for a **straight line**: `[job, 1, waypoint, 2, speed]` stops at the end,
+  `[job, 1, waypoint, 3, speed]` blends into the next move, and Move by index and Move in pattern take it the same
+  way (the Inspector's Path choice: Stop, Blend, Straight, stop and Straight, blend). The grip point then travels the
+  straight line from where the move starts to where the waypoint puts it, the tool turning evenly from the one
+  orientation to the other, at the step's percent of `lineSpeed` (mm/s, 250 when the part declares none), on a
+  trapezoid along the line. Where a joint would pass its own speed or acceleration the tool slows. A blend starts
+  `lineBlend` mm (20 when undeclared) before the end. The line is solved by the robot's IK once, when the move
+  starts, in the configuration the arm starts in, so the arm never changes configuration on the way. A line the arm
+  cannot follow fails the step with the reason, as a missing waypoint does, and the arm stays where it is: a point
+  out of reach or a joint at its limit, a point so near a singularity that a joint would spin, or an end in another
+  configuration than the waypoint was taught in. It never turns into a joint move. An arm of six joints or more
+  holds the tool's whole orientation along the line; one with fewer holds only the way the tool points.
 - It reads the part's params by fixed names, declared like any other params (the list is on `RobotController` in
   the SDK). Waypoints are in degrees for a revolute joint and millimetres for a prismatic one.
 - `robot: true` drives every joint that is not a servo, cosmetic or mimic, in rig order. An object names the `joints`

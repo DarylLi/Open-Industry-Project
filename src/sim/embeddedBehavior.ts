@@ -29,6 +29,7 @@ import { arrayInstanceDeltas, copyGripName, jointLimits, type PosableArraySpec, 
 import { buildMagazines, type Magazine, type MagazineIo } from './magazines'
 import type { RigGeometry, RigJoint } from '../core/parts/partPackage'
 import { robotSlotSolver } from '../core/robot/robotPattern'
+import { robotLineSolver } from '../core/robot/robotLine'
 import { createRobot, robotDeclOf, type RobotDecl } from '../core/robot/robotController'
 import { robotToolParts } from '../core/robot/robotTools'
 import {
@@ -473,6 +474,8 @@ export function create(source: string, paramsJson = '{}', jointsJson?: string, a
     const robot = robotDecl ? createRobot(robotDecl, rigJoints) : null
     // a robot's pattern slots are solved on the rig, so a host that hands over the rig lets Move in pattern run
     const slot = robotDecl && geometry ? robotSlotSolver(geometry, robotDecl, params) : null
+    // and its straight-line moves, so a host that hands over the rig lets a Move run in a straight line
+    const line = robotDecl && geometry ? robotLineSolver(geometry, robotDecl, params) : null
     // the held loads' reach this tick, read by the robot controller's grip joint (ref-swapped each step)
     const heldWidths: { v: Record<string, number> | undefined } = { v: undefined }
     const arrayCounts = buildArrayCounts(arraysJson, params)
@@ -750,6 +753,7 @@ export function create(source: string, paramsJson = '{}', jointsJson?: string, a
                 hold: typeof opts === 'object' && opts !== null && (opts as { hold?: unknown }).hold === true,
                 hasValue: (tag: string) => tagsBox.cur[tagKey(tag)] !== undefined,
                 ...(slot ? { slot } : {}),
+                ...(line ? { line } : {}),
                 failed: (message: string) => {
                   out.robotFailed = message
                 },
