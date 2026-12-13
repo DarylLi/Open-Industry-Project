@@ -13,6 +13,8 @@
 //   5. Inside an opened part scene ("Open Part Editor"), "Unparent" and a drop on the tree's empty space keep
 //      the part in the session (under the opened part). Moving it to the scene root would make it vanish
 //      from the dock, which shows only the opened part's subtree.
+//   6. A double-click rename opens on the text the row shows, an unnamed part's label included, all of it selected;
+//      Enter on an unchanged label leaves the part unnamed; the rename works while the line runs.
 // The store-level logic is unit-tested (store.test.ts, treeNode.test.ts, sceneTreeWindow.test.ts);
 // this checks the dock actually calls through it.
 // Run: node e2e/verify-scene-tree-guards.mjs [--headed] [--only=1,5]
@@ -258,6 +260,51 @@ async function main() {
       m = await session()
       check('an empty-space drop lifts to the opened part', m.betaParent === setup.root, JSON.stringify(m))
       check('...and keeps the row in the dock', m.betaRow)
+    })
+
+    await phase(6, 'rename opens on the row label, selected, and works during a run', async () => {
+      await loadScene(page)
+      const input = page.locator('.tree-row[data-row-id="b_2"] .tree-rename')
+      const field = () => input.evaluate((el) => ({ value: el.value, all: el.selectionStart === 0 && el.selectionEnd === el.value.length }))
+      const openRename = async () => {
+        const at = await centreOf(page, '.tree-row[data-row-id="b_2"] .tree-name')
+        await page.mouse.dblclick(at.x, at.y)
+        await page.waitForTimeout(200)
+      }
+      await openRename()
+      let f = await field()
+      check('an unnamed part opens on its row label, all of it selected', f.value === 'Box 2' && f.all, JSON.stringify(f))
+      await page.keyboard.press('Enter')
+      await page.waitForTimeout(150)
+      let s = await state(page)
+      check('...and Enter on the unchanged label leaves it unnamed', s.parts.find((p) => p.id === 'b_2')?.name === undefined, JSON.stringify(s.parts.find((p) => p.id === 'b_2')))
+      await openRename()
+      await page.keyboard.press('End')
+      await page.keyboard.type(' left')
+      await page.keyboard.press('Enter')
+      await page.waitForTimeout(150)
+      s = await state(page)
+      check('End then typing adds to the label', s.parts.find((p) => p.id === 'b_2')?.name === 'Box 2 left', JSON.stringify(s.parts.find((p) => p.id === 'b_2')))
+      await openRename()
+      await page.keyboard.type('Outfeed')
+      await page.keyboard.press('Enter')
+      await page.waitForTimeout(150)
+      s = await state(page)
+      check('typing straight away replaces the name', s.parts.find((p) => p.id === 'b_2')?.name === 'Outfeed', JSON.stringify(s.parts.find((p) => p.id === 'b_2')))
+      await page.evaluate(() => window.__oip.store.setRunning(true))
+      await page.waitForTimeout(150)
+      await openRename()
+      f = await field()
+      check('during a run a named part opens on its name, selected', f.value === 'Outfeed' && f.all, JSON.stringify(f))
+      await page.keyboard.type('Sorter')
+      await page.keyboard.press('Enter')
+      await page.waitForTimeout(150)
+      const run = await page.evaluate(() => {
+        const st = window.__oip.store.getState()
+        return { running: st.running, name: st.scene.parts.find((p) => p.id === 'b_2')?.name }
+      })
+      check('...and the rename lands with the run still going', run.running && run.name === 'Sorter', JSON.stringify(run))
+      await page.evaluate(() => window.__oip.store.setRunning(false))
     })
 
     check('no page errors', errors.length === 0, errors.join(' | '))

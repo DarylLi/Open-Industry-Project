@@ -338,6 +338,8 @@ const TreeRow = memo(function TreeRow(props: TreeRowProps) {
         <input
           className="tree-rename"
           autoFocus
+          // selected, so typing replaces the name and End or the right arrow adds to it
+          onFocus={(e) => e.currentTarget.select()}
           value={renameText}
           placeholder={label}
           onChange={(e) => props.onRenameChange(e.target.value)}
@@ -619,8 +621,8 @@ export function SceneTree({ store, state, controller }: SceneTreeProps) {
   // The row handlers below are useCallback-stable so the memoized TreeRows aren't all invalidated
   // when one row changes. The per-render values they need (the current visible order, selection,
   // parts, rename buffer) are funnelled through this ref, read at call time.
-  const live = useRef({ visibleIds, selectedIds: state.selectedIds, parts, partsById, focusId, renamingId, running: state.running, text, renamingRig, rigText })
-  live.current = { visibleIds, selectedIds: state.selectedIds, parts, partsById, focusId, renamingId, running: state.running, text, renamingRig, rigText }
+  const live = useRef({ visibleIds, selectedIds: state.selectedIds, parts, partsById, displayNames, focusId, renamingId, running: state.running, text, renamingRig, rigText })
+  live.current = { visibleIds, selectedIds: state.selectedIds, parts, partsById, displayNames, focusId, renamingId, running: state.running, text, renamingRig, rigText }
 
   // drag & drop (reorder + reparent): the in-flight drag ids, drop indicator, and row/container handlers
   const expandRow = useCallback((id: string) => {
@@ -636,8 +638,11 @@ export function SceneTree({ store, state, controller }: SceneTreeProps) {
   const closeMenu = useCallback(() => setMenu(null), [])
 
   const commitRename = useCallback(() => {
-    const { renamingId: rid, text: t } = live.current
-    if (rid !== null) store.rename(rid, t)
+    const { renamingId: rid, text: t, partsById: byId, displayNames: labels } = live.current
+    // the input opens on an unnamed part's label ("Roller Conveyor 3"); kept as it is, the part stays unnamed, so the
+    // label goes on renumbering rather than being frozen into a name
+    const unchangedLabel = rid !== null && !byId.get(rid)?.name?.trim() && t.trim() === labels.get(rid)
+    if (rid !== null && !unchangedLabel) store.rename(rid, t)
     setRenamingId(null)
   }, [store])
 
@@ -670,7 +675,8 @@ export function SceneTree({ store, state, controller }: SceneTreeProps) {
       // F2 on a part picked in the viewport can land under a collapsed ancestor: open the path so the
       // input mounts (a row hidden any other way is dropped by the rename guard above)
       expandAncestors(id)
-      setText(part.name ?? '')
+      // the input opens on what the row shows, an unnamed part's label included, all of it selected (the input's onFocus)
+      setText(part.name?.trim() ? part.name : (live.current.displayNames.get(id) ?? ''))
       setRenamingId(id)
     },
     [expandAncestors],
