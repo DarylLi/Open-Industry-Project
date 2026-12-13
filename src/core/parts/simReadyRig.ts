@@ -31,7 +31,7 @@ export interface SimReadyHeader {
   description?: string
   category?: string
   attribution?: string
-  origin?: string
+  origin?: string | Vec3
   conveyor?: ConveyorDecl
 }
 
@@ -154,8 +154,11 @@ export function simReadyPart(json: GltfJson, asset = 'model'): SimReadyResult {
   if (!isObj(head)) return { ok: false, problems: ['the scene has no extras.oip: the model is not sim-ready (docs/sim-ready-models.md)'] }
   for (const k of Object.keys(head)) if (!SCENE_FIELDS.has(k)) problems.push(`scene extras.oip: unknown field "${k}"`)
   if (head.v !== SIM_READY_VERSION) return { ok: false, problems: [`scene extras.oip.v is ${JSON.stringify(head.v)}; this import reads version ${SIM_READY_VERSION}`] }
-  for (const k of ['id', 'name', 'description', 'category', 'attribution', 'origin'] as const)
+  for (const k of ['id', 'name', 'description', 'category', 'attribution'] as const)
     if (head[k] !== undefined && typeof head[k] !== 'string') problems.push(`scene extras.oip.${k}: a string`)
+  const o0 = head.origin
+  if (o0 !== undefined && typeof o0 !== 'string' && !(Array.isArray(o0) && o0.length === 3 && o0.every((v) => typeof v === 'number' && Number.isFinite(v))))
+    problems.push('scene extras.oip.origin: a node\'s name, or a point [x, y, z] in the model\'s axes')
   if (head.conveyor !== undefined && !isObj(head.conveyor)) problems.push('scene extras.oip.conveyor: an object, the manifest\'s conveyor declaration')
   const header = head as unknown as SimReadyHeader
 
@@ -183,9 +186,11 @@ export function simReadyPart(json: GltfJson, asset = 'model'): SimReadyResult {
   if (json.extensionsUsed?.includes?.('KHR_physics_rigid_bodies') || json.extensionsUsed?.includes?.('KHR_implicit_shapes'))
     notes.push('the glTF physics extensions (KHR_physics_rigid_bodies, KHR_implicit_shapes) are not read: write colliders and joints in extras.oip')
 
-  // the part's origin: a node's position, unturned
+  // the part's origin: a point in the model's axes, or a node's position, unturned
   let origin: Vec3 = [0, 0, 0]
-  if (header.origin !== undefined) {
+  if (Array.isArray(header.origin)) {
+    if (header.origin.length === 3 && header.origin.every((v) => typeof v === 'number' && Number.isFinite(v))) origin = [header.origin[0], header.origin[1], header.origin[2]]
+  } else if (typeof header.origin === 'string') {
     const o = byName.get(header.origin)
     if (!o) problems.push(`scene extras.oip.origin: no node named "${header.origin}"`)
     else {

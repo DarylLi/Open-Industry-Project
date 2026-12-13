@@ -87,6 +87,15 @@ describe('simReadyPart', () => {
     expect(part.geometry.links.find((l) => l.name === 'Pusher_model')!.shape).toMatchObject({ keepNode: 'Pusher' })
   })
 
+  it('takes the origin as a point in the model\'s axes as well as a node', () => {
+    const byPoint = rigWorldPoses(read(machine({ scene: { origin: [10, 0.8, 5] } })).geometry, {})
+    near(byPoint.get('body')!.pos, [-10, -0.8, -5])
+    for (const bad of [[1, 2], [1, 'a', 3], 7]) {
+      const r = simReadyPart(machine({ scene: { origin: bad } }))
+      expect(!r.ok && r.problems.join('\n')).toMatch(/origin: a node's name, or a point/)
+    }
+  })
+
   it('makes a hidden box mesh a box link, centred and sized as drawn', () => {
     const part = read(machine())
     const poses = rigWorldPoses(part.geometry, {})

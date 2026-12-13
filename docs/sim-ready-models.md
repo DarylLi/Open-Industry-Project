@@ -31,8 +31,8 @@ A GLB in metres, +Y up, as glTF requires. The scene's `extras.oip` says the file
 - `id`, `name`, `category`, `description`, `attribution`: the part's, as in a manifest. The CLI's `--id`, `--name`,
   `--description` and `--attribution` override them; the app keeps the id unless the project already has a part
   with that id.
-- `origin`: the name of the node whose position is the part's origin. It must not be turned: the part's axes are
-  the model's. A conveying machine puts it at mid-deck on the deck top ("A machine that conveys" in
+- `origin`: the name of the node whose position is the part's origin, or that point itself as `[x, y, z]` in the
+  model's axes. A node must not be turned: the part's axes are the model's. A conveying machine puts it at mid-deck on the deck top ("A machine that conveys" in
   [part-authoring-guide.md](part-authoring-guide.md)), and the import says when it is not there. Without it the
   origin is the scene's.
 - `conveyor`: the manifest's `conveyor` declaration as written. With a `straight` bed the behavior gets the locked
