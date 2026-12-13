@@ -24,6 +24,8 @@ export class PartBodies {
   private groundBodies: Jolt.Body[] = []
   /** half the side of the ground slab now built (0 = none yet) */
   private groundHalf = 0
+  /** changes whenever a part's bodies or the ground may have changed: a build, a teardown, an adopted box */
+  rev = 0
 
   constructor(
     private readonly J: JoltModule,
@@ -36,10 +38,12 @@ export class PartBodies {
   begin(partId: string, group: PartGroup): void {
     this.groups.set(partId, group)
     this.current = group
+    this.rev++
   }
 
   end(): void {
     this.current = null
+    this.rev++
   }
 
   /** the bodies built outside any part: the floor */
@@ -51,6 +55,7 @@ export class PartBodies {
    *  edit that grows a building grows the floor under it. True when it was rebuilt. */
   fitGround(half: number, friction: number): boolean {
     if (half === this.groundHalf) return false
+    this.rev++
     for (const body of this.groundBodies) destroyBody(this.bodyInterface, body)
     this.groundBodies = []
     this.groundHalf = half
@@ -75,6 +80,7 @@ export class PartBodies {
 
   /** bind an existing live cargo body to part `partId` (SimWorld.adopt), filing a bodiless group if it has none */
   adoptBox(partId: string, boxId: number): void {
+    this.rev++
     const existing = this.groups.get(partId)
     if (existing) {
       if (!existing.boxIds.includes(boxId)) existing.boxIds.push(boxId)
@@ -90,16 +96,19 @@ export class PartBodies {
 
   /** destroy a part's bodies and release its conveyor registrations; its group stays filed until forget() */
   destroyBodies(group: PartGroup): void {
+    this.rev++
     for (const body of group.bodies) destroyBody(this.bodyInterface, body)
     for (const key of group.conveyorKeys) this.facets.release(key)
   }
 
   forget(partId: string): void {
+    this.rev++
     this.groups.delete(partId)
   }
 
   /** the world is going: destroy the ground and every part's bodies */
   destroyAll(): void {
+    this.rev++
     for (const body of this.groundBodies) destroyBody(this.bodyInterface, body)
     this.groundBodies = []
     this.groundHalf = 0

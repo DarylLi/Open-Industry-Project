@@ -108,6 +108,9 @@ export interface ContactSources {
   boxes: readonly LiveBox[]
   groups: ReadonlyMap<string, PartGroup>
   ground: readonly Jolt.Body[]
+  /** changes whenever `groups` or `ground` may hold other bodies (PartBodies.rev); the parts' owners are kept while it
+   *  stands. Absent: they are made again on every call */
+  rev?: number
 }
 
 /** What owns a body: a part (with its link when the part has several solids, and whether that link is a conveying
@@ -123,6 +126,40 @@ export interface Owner {
 /** every body's owner by its BodyID bits. Cargo is named by its frame id, as the snapshot rows are, even when an
  *  authored cargo part files its body; a joined unit load's pieces share one body, named by its first piece */
 export function owners(src: ContactSources): Map<number, Owner> {
+  const owner = new Map(partOwners(src))
+  for (const box of src.boxes) if (!owner.has(box.key) || !owner.get(box.key)!.cargo) owner.set(box.key, { name: `cargo ${box.id}`, cargo: true })
+  return owner
+}
+
+/** {@link owners} as a lookup, made for one query: the parts' and the floor's owners are kept between calls while
+ *  `src.rev` stands, and the cargo's are filed on the first lookup. A part spawns cargo on many steps, and filing
+ *  every body of a 4,000-part line for each spawn was a twentieth of the step. */
+function ownerLookup(src: ContactSources): OwnerLookup {
+  const parts = partOwners(src)
+  let cargo: Map<number, Owner> | null = null
+  return {
+    get(key: number): Owner | undefined {
+      if (cargo === null) {
+        cargo = new Map()
+        for (const box of src.boxes) if (!cargo.has(box.key)) cargo.set(box.key, { name: `cargo ${box.id}`, cargo: true })
+      }
+      return cargo.get(key) ?? parts.get(key)
+    },
+  }
+}
+
+/** a body's owner by its BodyID bits */
+interface OwnerLookup {
+  get(key: number): Owner | undefined
+}
+
+/** the parts' owners of each world's part groups, as of the rev they were made at */
+const keptOwners = new WeakMap<ReadonlyMap<string, PartGroup>, { rev: number; owner: Map<number, Owner> }>()
+
+/** the owners of every part's bodies and the floor's, by BodyID bits */
+function partOwners(src: ContactSources): ReadonlyMap<number, Owner> {
+  const kept = keptOwners.get(src.groups)
+  if (src.rev !== undefined && kept !== undefined && kept.rev === src.rev) return kept.owner
   const owner = new Map<number, Owner>()
   for (const [partId, g] of src.groups) {
     for (const b of g.bodies) owner.set(b.GetID().GetIndexAndSequenceNumber(), { name: partId, part: partId })
@@ -138,7 +175,7 @@ export function owners(src: ContactSources): Map<number, Owner> {
     }
   }
   for (const b of src.ground) owner.set(b.GetID().GetIndexAndSequenceNumber(), { name: 'floor' })
-  for (const box of src.boxes) if (!owner.has(box.key) || !owner.get(box.key)!.cargo) owner.set(box.key, { name: `cargo ${box.id}`, cargo: true })
+  if (src.rev !== undefined) keptOwners.set(src.groups, { rev: src.rev, owner })
   return owner
 }
 
@@ -150,7 +187,7 @@ interface Hit {
 
 /** The owners of every body within TOUCH_GAP of each of `boxes`' shapes, where it stands, measured by the rounded
  *  shapes or by their square faces (faceGap), whichever is nearer. */
-function collide(J: JoltModule, src: ContactSources, boxes: readonly LiveBox[], owner: ReadonlyMap<number, Owner>, each: (box: LiveBox, hits: Hit[]) => void): void {
+function collide(J: JoltModule, src: ContactSources, boxes: readonly LiveBox[], owner: OwnerLookup, each: (box: LiveBox, hits: Hit[]) => void): void {
   const settings = new J.CollideShapeSettings()
   settings.mMaxSeparationDistance = REACH
   settings.mCollectFacesMode = J.ECollectFacesMode_CollectFaces
@@ -204,7 +241,7 @@ function faceOf(face: Jolt.CollideShapeResultFace): V3[] {
  *  collision boxes is otherwise found by listing every box. A body touching nothing has an empty list. */
 export function cargoContacts(J: JoltModule, src: ContactSources): Map<number, string[]> {
   const out = new Map<number, string[]>()
-  collide(J, src, src.boxes, owners(src), (box, hits) => out.set(box.id, [...new Set(hits.map((h) => h.owner.name))].sort()))
+  collide(J, src, src.boxes, ownerLookup(src), (box, hits) => out.set(box.id, [...new Set(hits.map((h) => h.owner.name))].sort()))
   return out
 }
 
@@ -214,7 +251,7 @@ export function cargoContacts(J: JoltModule, src: ContactSources): Map<number, s
 export function stallContacts(J: JoltModule, src: ContactSources, box: LiveBox, conveyor: string): FlowContact[] {
   const out: FlowContact[] = []
   const seen = new Set<string>()
-  collide(J, src, [box], owners(src), (_, hits) => {
+  collide(J, src, [box], ownerLookup(src), (_, hits) => {
     for (const { owner: h } of hits) {
       if (h.part === undefined || h.cargo) continue
       if (h.part === conveyor && (h.deck || h.link === undefined)) continue
@@ -234,7 +271,7 @@ export function spawnOverlaps(J: JoltModule, src: ContactSources, boxes: readonl
   const seen = new Set<number>()
   const once = boxes.filter((b) => !seen.has(b.key) && (seen.add(b.key), true))
   if (once.length === 0) return out
-  collide(J, src, once, owners(src), (box, hits) => {
+  collide(J, src, once, ownerLookup(src), (box, hits) => {
     const deepest = new Map<string, FlowOverlap>()
     for (const { owner: h, depth } of hits) {
       if (h.cargo || h === UNNAMED || depth <= INSIDE_DEPTH) continue
