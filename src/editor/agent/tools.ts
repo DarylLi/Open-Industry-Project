@@ -24,6 +24,7 @@ import { partLocalPorts } from '../../core/parts/partPorts'
 import { productProblem } from '../../core/parts/productCheck'
 import { commitSnap, snapAttaches } from '../../core/snap/snapCommit'
 import { getPackage } from '../../core/parts/partRegistry'
+import { partDisplayNames } from '../../core/parts/partDisplayName'
 import { createSdkPart, defaultBuilding, nextId } from '../../core/scene/scene'
 import { dockDoors, editBuildingParams, perimeterSides } from '../../core/building/buildingEdit'
 import { validateTestSpec, type TestSpec } from '../../core/project/projectTest'
@@ -197,7 +198,9 @@ const getScene: AgentTool = {
   name: 'get_scene',
   description:
     'List the open scene: every part with its id, name, package, position [x,y,z] in metres (+Y up), rotationY in ' +
-    'radians, parent, and the PLC tags it is wired to. Also whether the simulation is running. A large scene lists ' +
+    'radians, parent, and the PLC tags it is wired to. A part with no name has a `label` instead: what the Scene dock ' +
+    'shows for it, such as "Roller Conveyor 3", which the person may call it by. A label is not stored and renumbers ' +
+    'when parts are added, removed or named, so act on the id. Also whether the simulation is running. A large scene lists ' +
     `its first ${SCENE_LIST_MAX} parts, says how many it left out and counts every part by package: narrow it with ` +
     '`package` (a package id or type), `within` (a box { min:[x,y,z], max:[x,y,z] } the part\'s origin is inside) or ' +
     '`parent` (the children of one part).',
@@ -226,6 +229,8 @@ const getScene: AgentTool = {
         (!min || !max || p.position.every((v, k) => v >= min[k]! && v <= max[k]!)),
     )
     const shown = matched.slice(0, SCENE_LIST_MAX)
+    // numbered across the whole scene, as the Scene dock numbers them, whatever the filter kept
+    const labels = partDisplayNames(s.scene.parts)
     const byPackage: Record<string, number> = {}
     if (shown.length < matched.length) for (const p of matched) byPackage[kindOf(p)] = (byPackage[kindOf(p)] ?? 0) + 1
     return {
@@ -237,7 +242,7 @@ const getScene: AgentTool = {
         const tags = wiredTags(p, pkg)
         return {
           id: p.id,
-          ...(p.name ? { name: p.name } : {}),
+          ...(p.name?.trim() ? { name: p.name } : { label: labels.get(p.id) }),
           ...(p.type === 'part' ? { package: (p as SdkPart).packageId } : { type: p.type }),
           position: p.position.map(round),
           rotationY: round(p.rotationY),

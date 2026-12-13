@@ -4,6 +4,7 @@
 // the agent made as files in the project folder: whether they are in the editor yet.
 
 import { getPackage } from '../../core/parts/partRegistry'
+import { partDisplayNames } from '../../core/parts/partDisplayName'
 import type { SdkPart } from '../../core/types'
 import { readPlcReading } from '../program/plcReading'
 import { syncFolderAndReport } from '../project/projectFolderSync'
@@ -18,7 +19,7 @@ export const getContext: AgentTool = {
   name: 'get_context',
   description:
     'What the person is looking at, so "this part", "these conveyors" or "the line I am on" can be resolved: the ' +
-    "selected parts, the part isolated for editing, the PLC panel's open POU and cursor line and word, whether the " +
+    "selected parts (a part with no name has the `label` the Scene dock shows for it), the part isolated for editing, the PLC panel's open POU and cursor line and word, whether the " +
     'sim runs, and the active tool. Also the review of your own edits: the steps the person has not yet kept or ' +
     'reverted, what they changed, and how the person last answered (a "reverted" answer means your edits are gone). ' +
     '`walkthrough` is the one show_walkthrough put up: the step the person is on and what it waits for, or how it ended. ' +
@@ -31,11 +32,12 @@ export const getContext: AgentTool = {
     const pose = view?.restingPose()
     const camera = pose && view ? { position: [pose.px, pose.py, pose.pz].map(round), target: [pose.tx, pose.ty, pose.tz].map(round), projection: view.projectionMode() } : null
     const byId = new Map(s.scene.parts.map((p) => [p.id, p]))
+    const labels = s.selectedIds.length > 0 ? partDisplayNames(s.scene.parts) : null
     const selected = s.selectedIds.flatMap((id) => {
       const p = byId.get(id)
       if (!p) return []
       const pkg = p.type === 'part' ? (p as SdkPart).packageId : undefined
-      return [{ id, ...(p.name ? { name: p.name } : {}), ...(pkg ? { package: pkg, packageName: getPackage(pkg)?.name } : { type: p.type }), position: p.position.map(round) }]
+      return [{ id, ...(p.name?.trim() ? { name: p.name } : { label: labels?.get(id) }), ...(pkg ? { package: pkg, packageName: getPackage(pkg)?.name } : { type: p.type }), position: p.position.map(round) }]
     })
     const activity = session?.getSnapshot()
     const pending = session?.pending() ?? []

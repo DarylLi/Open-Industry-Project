@@ -142,7 +142,7 @@ describe('agent tools: get_context', () => {
     const release = providePlcReading(() => ({ face: 'text', pou: 'Main', line: 12, word: 'Run' }))
     try {
       const ctx = await call(c, 'get_context')
-      expect(ctx.selection).toEqual([{ id, package: BELT.id, packageName: BELT.name, position: [0, 0.8, 0] }])
+      expect(ctx.selection).toEqual([{ id, label: BELT.name, package: BELT.id, packageName: BELT.name, position: [0, 0.8, 0] }])
       expect(ctx.plcPanel).toEqual({ face: 'text', pou: 'Main', line: 12, word: 'Run' })
     } finally {
       release()

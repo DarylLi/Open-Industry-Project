@@ -208,6 +208,18 @@ describe('agent tools: authoring is ordinary editing', () => {
     expect(await refused(c, 'get_package', { id: 'agent.nope' })).toMatch(/no package/)
   })
 
+  it("get_scene gives an unnamed part the Scene dock's label, numbered across the scene whatever the filter keeps", async () => {
+    const c = ctx()
+    const belt = (id: string, x: number, name?: string): SdkPart => ({ id, type: 'part', packageId: BELT.id, position: [x, 0, 0], rotationY: 0, params: {}, ...(name ? { name } : {}) }) as SdkPart
+    c.store.loadScene({ ...c.store.getState().scene, parts: [belt('b0', 0), belt('b1', 5, 'Infeed'), belt('b2', 10)] }, { persist: false })
+    type Listed = { parts: Record<string, unknown>[] }
+    const all = (await ok(c, 'get_scene')) as Listed
+    expect(all.parts.map((p) => [p.id, p.name ?? p.label])).toEqual([['b0', BELT.name], ['b1', 'Infeed'], ['b2', `${BELT.name} 2`]])
+    expect('label' in all.parts[1]!).toBe(false)
+    const boxed = (await ok(c, 'get_scene', { within: { min: [9, -1, -1], max: [11, 1, 1] } })) as Listed
+    expect(boxed.parts).toMatchObject([{ id: 'b2', label: `${BELT.name} 2` }])
+  })
+
   it('get_scene caps a large scene, counts it by package, and narrows by package, box and parent', async () => {
     const c = ctx()
     const belts = Array.from({ length: 250 }, (_, i) => ({ id: `b${i}`, type: 'part', packageId: BELT.id, position: [i, 0, 0], rotationY: 0, params: {}, ...(i < 3 ? { parent: 'g' } : {}) }) as SdkPart)
