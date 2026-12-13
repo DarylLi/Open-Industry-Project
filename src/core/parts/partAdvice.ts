@@ -290,11 +290,11 @@ function adviceFor(pkg: PartPackage, glb: (asset: PartAsset) => Uint8Array | nul
               `the model spans ${AX[k]} ${round(lo)}..${round(hi)} but the bounds ${AX[k]} ${round(fpBox.min[k]!)}..${round(fpBox.max[k]!)}: ` +
                 (size <= span + TOL && Math.abs(c) > TOL
                   ? `centre the model (offset the top-level links by ${round(-c)} on ${AX[k]}, or use fitHeight), or - if the origin is a mount point on purpose - set bounds.${centre} to ${round(c)}`
-                  : `set bounds.${field} to ${round(size)} and bounds.${centre} to ${round(c)}`),
+                  : `set bounds.${field} to ${round(size)} and bounds.${centre} to ${round(c)} (npm run edit-rig -- <folder> --fit-bounds fits every side to the model)`),
             )
           }
-          if (model.min[1]! < fpBox.min[1]! - TOL) warn(`the model reaches down to y = ${round(model.min[1]!)}, below the bounds (from ${round(fpBox.min[1]!)}): set bounds.bottom to ${round(model.min[1]!)}`)
-          if (model.max[1]! > fpBox.max[1]! + TOL) warn(`the model reaches up to y = ${round(model.max[1]!)}, above the bounds (to ${round(fpBox.max[1]!)}): set bounds.top to ${round(model.max[1]!)}`)
+          if (model.min[1]! < fpBox.min[1]! - TOL) warn(`the model reaches down to y = ${round(model.min[1]!)}, below the bounds (from ${round(fpBox.min[1]!)}): set bounds.bottom to ${round(model.min[1]!)} (npm run edit-rig -- <folder> --fit-bounds fits every side to the model)`)
+          if (model.max[1]! > fpBox.max[1]! + TOL) warn(`the model reaches up to y = ${round(model.max[1]!)}, above the bounds (to ${round(fpBox.max[1]!)}): set bounds.top to ${round(model.max[1]!)} (npm run edit-rig -- <folder> --fit-bounds fits every side to the model)`)
         }
         if (!isEmpty(colliders)) {
           advice.measured = { ...advice.measured, colliders: fmt(colliders) }

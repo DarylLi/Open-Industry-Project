@@ -35,6 +35,7 @@ import { fileURLToPath } from 'node:url'
 import { createServer } from './lib/cliVite.mjs'
 import { lockDownForParts } from './lib/cliLockdown.mjs'
 import { splitEqualsArgs } from './lib/cliArgs.mjs'
+import { jsonEndsEarly, jsonEndsEarlyMessage } from '../src/core/jsonArgs.ts'
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const USAGE = 'usage: node scripts/shot-part.mjs <part-folder> [--out <dir>] [--pose <joint>=<value>,...] [--sub-pose <link>=<json>]... [--params <k>=<v>,...] [--focus <x>,<y>,<z>,<r>] [--headed]'
@@ -104,7 +105,7 @@ for (const arg of subPoseArgs) {
   try {
     p = JSON.parse(json)
   } catch (e) {
-    usage(`--sub-pose ${link}: not JSON (${e.message}): ${json}`)
+    usage(jsonEndsEarly(json) ? jsonEndsEarlyMessage(`--sub-pose ${link}`, json) : `--sub-pose ${link}: not JSON (${e.message}): ${json}`)
   }
   if (typeof p !== 'object' || p === null || Array.isArray(p)) usage(`--sub-pose ${link}: expected an object like {"position":[x,y,z]}`)
   for (const k of Object.keys(p)) if (k !== 'position' && k !== 'rotation' && k !== 'quat') usage(`--sub-pose ${link}: "${k}" is not position, rotation (Euler XYZ, rad) or quat`)

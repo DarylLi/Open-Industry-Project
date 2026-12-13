@@ -23,6 +23,7 @@
 // `segments`, takes `length=3` (its last segment stretches, the tail stays put).
 
 import { canonicalAddress, looksLikeAddress } from '../io/iecAddress'
+import { jsonEndsEarly, jsonEndsEarlyMessage } from '../jsonArgs'
 import { isHexColor, isHexColorA } from '../math'
 import { packageParamSpecs, switchValue, visibleWhenHolds } from '../packageParams'
 import { resizePart } from './partGeometry'
@@ -36,15 +37,25 @@ import type { BuildingWallRule, ParamSpec, PartInstance, SdkPart, SdkPartParams,
 
 export type ParamArgs = Record<string, unknown>
 
-/** Parse `k=v,k2=v2` (or a JSON object) into values; throws an Error naming the bad piece. */
-export function parseParamArgs(text: string): ParamArgs {
+/** Parse `k=v,k2=v2` (or a JSON object) into values; throws an Error naming the bad piece. `fileFlag` is the CLI's
+ *  flag that reads the same text from a file (null when it has none), named when a shell cut the text short. */
+export function parseParamArgs(text: string, fileFlag: string | null = '--params-file <file>'): ParamArgs {
   const t = text.trim()
   if (t === '') return {}
   if (t.startsWith('{')) {
-    const v: unknown = JSON.parse(t)
+    let v: unknown
+    try {
+      v = JSON.parse(t)
+    } catch (e) {
+      throw new Error(jsonEndsEarly(t) ? `params: ${jsonEndsEarlyMessage('the params', t, fileFlag ?? undefined)}` : `params: ${t} is not JSON: ${(e as Error).message}`, { cause: e })
+    }
     if (!v || typeof v !== 'object' || Array.isArray(v)) throw new Error(`params: ${t} is not a JSON object`)
     return v as ParamArgs
   }
+  // a last value that opens a list, an object or a string and never closes it was cut short on the way
+  const last = splitTopLevel(t).at(-1) ?? ''
+  const lastValue = last.slice(last.indexOf('=') + 1)
+  if (last.indexOf('=') > 0 && jsonEndsEarly(lastValue)) throw new Error(`params: ${jsonEndsEarlyMessage(`the value of ${last.slice(0, last.indexOf('=')).trim()}`, lastValue, fileFlag ?? undefined)}`)
   if (escapedComma(t)) {
     // `mixAttribute=metal\, code`: a comma inside a text value needs no escape, and the backslash would be kept
     const plain = t.replace(/\\,/g, ',')

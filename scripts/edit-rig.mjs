@@ -1,7 +1,7 @@
 // Change a part definition's rig by link and joint name, its materials by id, and its params' defaults, headless:
 //
 //   npm run edit-rig -- <part-folder...> [--links <json | @file>] [--joints <json | @file>] [--materials <json | @file>]
-//                       [--defaults k=v,... | --defaults-file <file>] [--dry-run]
+//                       [--defaults k=v,... | --defaults-file <file>] [--fit-bounds] [--dry-run]
 //
 // Each edit names a link or joint: a field given replaces that field (a `shape` or `offset` is replaced whole), null
 // drops it, and a name the rig lacks adds a new one (src/core/parts/rigMerge.ts, the same merge as the agent tool
@@ -13,6 +13,11 @@
 // `--materials` merges into the manifest's materials the same way, by `id`. `--defaults` sets the default of params the
 // behavior declares (a robot's taught `waypoints` and `jobs`, a tag param's signal), as add-part's --params reads its
 // values; only the text of each `default:` in definePart's params changes (scripts/lib/paramDefaults.mjs).
+//
+// The bounds follow the model: after an edit to the links, any side of `geometry.bounds` the model now passes (as
+// check-part measures it at rest) is moved out to it, and the rest are kept, so a margin the author gave stays.
+// `--fit-bounds` fits every side to the model, on its own or with an edit (core/parts/boundsFit.ts). A part with a
+// conveyor bed takes its footprint from the bed, so only --fit-bounds touches its bounds.
 //
 // Several folders take the same edit (a project's copy and the copy a test project holds). Each folder's
 // manifest.json is written only when check-part passes on the result; otherwise the folder is left as it was and
@@ -35,9 +40,10 @@ import { lockDownForParts } from './lib/cliLockdown.mjs'
 import { DefaultsError, setParamDefaults } from './lib/paramDefaults.mjs'
 import { readParamsFile } from './lib/paramsFile.mjs'
 import { splitEqualsArgs } from './lib/cliArgs.mjs'
+import { jsonEndsEarly, jsonEndsEarlyMessage } from '../src/core/jsonArgs.ts'
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..')
-const USAGE = 'usage: npm run edit-rig -- <part-folder...> [--links <json | @file>] [--joints <json | @file>] [--materials <json | @file>] [--defaults k=v,... | --defaults-file <file>] [--dry-run]'
+const USAGE = 'usage: npm run edit-rig -- <part-folder...> [--links <json | @file>] [--joints <json | @file>] [--materials <json | @file>] [--defaults k=v,... | --defaults-file <file>] [--fit-bounds] [--dry-run]'
 const usage = (why) => {
   if (why) console.error(`✗ ${why}`)
   console.error(USAGE)
@@ -48,10 +54,12 @@ const argv = splitEqualsArgs()
 const folders = []
 const edits = {}
 let dryRun = false
+let fitBounds = false
 let defaultsText
 for (let i = 0; i < argv.length; i++) {
   const a = argv[i]
   if (a === '--dry-run') dryRun = true
+  else if (a === '--fit-bounds') fitBounds = true
   else if (a === '--defaults' || a === '--defaults-file') {
     const v = argv[++i]
     if (v === undefined) usage(`${a} wants ${a === '--defaults' ? 'k=v pairs' : 'a file'}`)
@@ -75,13 +83,14 @@ for (let i = 0; i < argv.length; i++) {
     try {
       edits[a.slice(2)] = JSON.parse(text)
     } catch (e) {
-      usage(`${a} is not JSON: ${e.message}`)
+      // the text a shell cut at a line break is the start of the JSON: say so, and the form that survives
+      usage(!v.startsWith('@') && jsonEndsEarly(text) ? jsonEndsEarlyMessage(a, text, `${a} @<file>`) : `${a} is not JSON: ${e.message}`)
     }
   } else if (a.startsWith('--')) usage(`unknown flag ${a}`)
   else folders.push(resolve(a))
 }
 if (folders.length === 0) usage('give a part folder')
-if (edits.links === undefined && edits.joints === undefined && edits.materials === undefined && defaultsText === undefined) usage('give --links, --joints, --materials or --defaults')
+if (edits.links === undefined && edits.joints === undefined && edits.materials === undefined && defaultsText === undefined && !fitBounds) usage('give --links, --joints, --materials, --defaults or --fit-bounds')
 
 const vite = await createServer({
   configFile: false,
@@ -94,10 +103,11 @@ await lockDownForParts(vite)
 let exit = 0
 try {
   const { mergeRigEdits, mergeMaterialEdits, RigMergeError } = await vite.ssrLoadModule('/src/core/parts/rigMerge.ts')
+  const { boundsHolding } = await vite.ssrLoadModule('/src/core/parts/boundsFit.ts')
   const { parseParamArgs } = await vite.ssrLoadModule('/src/core/parts/partParamArgs.ts')
   let defaults
   try {
-    defaults = defaultsText === undefined ? undefined : parseParamArgs(defaultsText)
+    defaults = defaultsText === undefined ? undefined : parseParamArgs(defaultsText, '--defaults-file <file>')
   } catch (e) {
     usage(`--defaults: ${e.message}`)
   }
@@ -138,32 +148,55 @@ try {
       continue
     }
     changes.unshift(...describe(manifest.geometry, geometry), ...describeMaterials(manifest.materials, materials))
-    if (changes.length === 0) {
+    if (changes.length === 0 && !fitBounds) {
       console.log(`${folder}: nothing to change`)
       continue
     }
-    const after = JSON.stringify({ ...manifest, geometry, ...(materials ? { materials } : {}) }, null, 2) + '\n'
-    // checked in a copy of the folder, so the folder itself changes only once the result passes
-    const trial = mkdtempSync(join(tmpdir(), 'oip-edit-rig-'))
-    let check
-    try {
-      cpSync(folder, trial, { recursive: true })
-      writeFileSync(join(trial, 'manifest.json'), after)
-      if (behavior !== undefined) writeFileSync(join(trial, 'behavior.js'), behavior)
-      // the folder as it is and the result in one run, so the result's warnings can be told apart from those it had
-      check = spawnSync(process.execPath, [join(repo, 'scripts/check-part.mjs'), folder, trial, '--no-trial', '--json'], { encoding: 'utf8' })
-    } finally {
-      rmSync(trial, { recursive: true, force: true })
+    // checked in a copy of the folder, so the folder itself changes only once the result passes. The folder as it is
+    // and the result in one run, so the result's warnings can be told apart from those it had
+    const trialRun = (manifestText) => {
+      const trial = mkdtempSync(join(tmpdir(), 'oip-edit-rig-'))
+      try {
+        cpSync(folder, trial, { recursive: true })
+        writeFileSync(join(trial, 'manifest.json'), manifestText)
+        if (behavior !== undefined) writeFileSync(join(trial, 'behavior.js'), behavior)
+        const check = spawnSync(process.execPath, [join(repo, 'scripts/check-part.mjs'), folder, trial, '--no-trial', '--json'], { encoding: 'utf8' })
+        try {
+          const [was, now] = JSON.parse(check.stdout.slice(check.stdout.indexOf('[')))
+          return { trial, was, now }
+        } catch {
+          return { trial, failed: (check.stdout + check.stderr).trim().replaceAll(trial, folder) }
+        }
+      } finally {
+        rmSync(trial, { recursive: true, force: true })
+      }
     }
-    let was, now
-    try {
-      ;[was, now] = JSON.parse(check.stdout.slice(check.stdout.indexOf('[')))
-    } catch {
+    const manifestOf = () => JSON.stringify({ ...manifest, geometry, ...(materials ? { materials } : {}) }, null, 2) + '\n'
+    let after = manifestOf()
+    let run = trialRun(after)
+    // the bounds follow the model: a link edit that takes the model past a side moves that side out to it (a margin
+    // the author gave stays), and --fit-bounds fits every side. A conveyor bed's footprint is its bed, not its bounds
+    const model = run.now?.ok ? run.now.summary?.measured?.model : undefined
+    if (model && geometry?.kind === 'rig' && (fitBounds || (edits.links !== undefined && !manifest.conveyor?.bed))) {
+      const bounds = boundsHolding(geometry.bounds, model, fitBounds)
+      if (bounds) {
+        changes.push(...describeBounds(geometry.bounds, bounds))
+        geometry = { ...geometry, bounds }
+        after = manifestOf()
+        run = trialRun(after)
+      }
+    }
+    if (changes.length === 0) {
+      console.log(`${folder}: nothing to change${fitBounds ? ' (the bounds already hold the model)' : ''}`)
+      continue
+    }
+    if (run.failed !== undefined) {
       console.error(`✗ ${folder}: check-part did not run:`)
-      console.error((check.stdout + check.stderr).trim().replaceAll(trial, folder).replace(/^/gm, '    '))
+      console.error(run.failed.replace(/^/gm, '    '))
       exit = Math.max(exit, 2)
       continue
     }
+    const { trial, was, now } = run
     const own = (xs) => (xs ?? []).map((x) => (typeof x === 'string' ? x : x.message).replaceAll(trial, folder))
     if (!now.ok) {
       console.error(`✗ ${folder}: check-part fails on the result, so the folder is left as it was:`)
@@ -192,6 +225,17 @@ try {
   await vite.close()
 }
 process.exit(exit)
+
+/** Each bounds field that differs, old -> new. */
+function describeBounds(was, now) {
+  const lines = []
+  for (const f of ['length', 'width', 'top', 'bottom', 'centerX', 'centerZ']) {
+    const a = was?.[f]
+    const b = now[f]
+    if (a !== b) lines.push(`bounds.${f}: ${a ?? '(none)'} -> ${b ?? '(none)'}`)
+  }
+  return lines
+}
 
 /** Each field of a material that differs, old -> new, and each one added. */
 function describeMaterials(was, now) {

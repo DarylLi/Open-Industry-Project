@@ -83,7 +83,7 @@ try {
   if (paramsText !== null) {
     const { parseParamArgs } = await vite.ssrLoadModule('/src/core/parts/partParamArgs.ts')
     try {
-      args = parseParamArgs(paramsText)
+      args = parseParamArgs(paramsText, null)
     } catch (e) {
       console.error(`✗ ${e instanceof Error ? e.message : String(e)}`)
       process.exit(2)

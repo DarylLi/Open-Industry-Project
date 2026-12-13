@@ -2,7 +2,7 @@
 //
 //   node scripts/snap-part.mjs <part> --onto <built-in id | part-folder>
 //          [--host-params k=v,...] [--host-at x,y,z] [--host-rot <deg>]
-//          [--at x,y,z [--local]] [--rot <deg>] [--params k=v,...] [--json]
+//          [--at x,y,z [--local]] [--rot <deg>] [--port <name>] [--params k=v,...] [--json]
 //   node scripts/snap-part.mjs <part | placed id> --project <folder> [--host <placed id>]
 //          [--at x,y,z [--local]] [--rot <deg>] [--port <name>] [--params k=v,... | --params-file <file>] [--write [--id <new id>]] [--json]
 //
@@ -84,12 +84,14 @@ const usage = (why) => {
   if (why) console.error(`✗ ${why}`)
   const out = why === null ? console.log : console.error
   out(
-    'usage: node scripts/snap-part.mjs <part> --onto <built-in id | part-folder> [--host-params k=v,...] [--host-at x,y,z] [--host-rot <deg>] [--at x,y,z [--local]] [--rot <deg>] [--params k=v,...] [--json]\n' +
-      '       node scripts/snap-part.mjs <part | placed id> --project <folder> [--host <placed id>] [--at x,y,z [--local]] [--rot <deg>] [--params k=v,... | --params-file <file>] [--write [--id <new id>]] [--json]\n' +
+    'usage: node scripts/snap-part.mjs <part> --onto <built-in id | part-folder> [--host-params k=v,...] [--host-at x,y,z] [--host-rot <deg>] [--at x,y,z [--local]] [--rot <deg>] [--port <name>] [--params k=v,...] [--json]\n' +
+      '       node scripts/snap-part.mjs <part | placed id> --project <folder> [--host <placed id>] [--at x,y,z [--local]] [--rot <deg>] [--port <name>] [--params k=v,... | --params-file <file>] [--write [--id <new id>]] [--json]\n' +
       "  --at x,y,z   where the MOVER'S ORIGIN is dropped, in world metres (--local: in the host's frame, x along it, z across,\n" +
       "               y up from its origin). The origin is not the centre: `npm run catalog -- <part>` prints where it sits\n" +
       "               (\"origin: x -X end\" = a belt conveyor's tail). Default: the host's top centre.\n" +
-      "  --rot <deg>  the mover's yaw about +Y.   --params / --host-params k=v,...: params, checked against their declared types.",
+      "  --rot <deg>  the mover's yaw about +Y.   --params / --host-params k=v,...: params, checked against their declared types.\n" +
+      "  --port <name>  join the mover's conveyor end to the host's port of that name (with --onto, or --project and --host),\n" +
+      "               from wherever the mover stands: no --at is needed. `npm run catalog -- <host>` lists the ports.",
   )
   process.exit(why === null ? 0 : 2)
 }

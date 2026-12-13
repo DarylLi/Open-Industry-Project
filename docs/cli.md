@@ -81,12 +81,18 @@ a part throws.
   the arm gives the idle pose and Home waypoint, and the joints' `<limit velocity>` give Speed per joint; the output
   says where each came from. Its waypoints, jobs and tag params start empty: `edit-rig --defaults-file` gives the
   part a program it ships with. Exit 1 = the robot could not be imported.
-- **`npm run edit-rig -- <part-folder...> [--links <json | @file>] [--joints <json | @file>] [--materials <json | @file>] [--defaults k=v,... | --defaults-file <file>] [--dry-run]`** - change
+- **`npm run edit-rig -- <part-folder...> [--links <json | @file>] [--joints <json | @file>] [--materials <json | @file>] [--defaults k=v,... | --defaults-file <file>] [--fit-bounds] [--dry-run]`** - change
   a part definition's rig by link and joint name, as the agent tool `edit_part_definition`'s `links` and `joints`
   do: a field given replaces that field (a `shape` or `offset` whole), null drops it, a new name adds one. It resizes
   a model's collider without hand-editing a manifest of a hundred links:
   `--links '[{"name":"COL_Body_64","shape":{"kind":"box","size":[6,0.27,0.14]},"offset":[0,-0.13,0.52]}]'`.
   `--materials` merges into the manifest's materials by `id` the same way (`'[{"id":"film","color":[0.85,0.9,0.95]}]'`).
+  JSON with line breaks goes in a file (`--links @links.json`): `npm run` on Windows ends an argument at a line break,
+  and the CLI says so when the JSON it got stops short.
+  The bounds follow the model: after a `--links` edit, a side of `geometry.bounds` the model now passes at rest (a
+  stand under a robot, a longer tool) moves out to it, and the other sides keep their margin. `--fit-bounds` fits
+  every side to the model, alone or with an edit. A part with a conveyor bed takes its footprint from the bed, so only
+  `--fit-bounds` changes its bounds.
   `--defaults` sets the default of params the behavior declares, read as add-part's `--params` reads values, and
   `--defaults-file` reads them from a file (a JSON object or `k=v` pairs). An imported robot is given its taught
   program this way: `waypoints`, `waypointNames`, `jobs` and its tag params (`executeTag=CMD_Start`). Only the text of
@@ -253,7 +259,7 @@ Never hand-edit scene.json; these go through the same checks the editor does.
   coordinates plus the host's frame. `--port` seats a conveyor's end on the host's declared port of that name
   from anywhere (`npm run catalog -- <host>` lists them); it also works with `--project` and `--host`. `--at` is the mover's origin, which `npm run catalog -- <id>` locates (e.g. a
   belt's tail).
-- **`npm run snap-part -- <part | placed id> --project <folder> [--host <id>] [--at x,y,z [--local]] [--rot deg] [--params k=v,... | --params-file <file>] --write [--id <id>]`**
+- **`npm run snap-part -- <part | placed id> --project <folder> [--host <id>] [--at x,y,z [--local]] [--rot deg] [--port <name>] [--params k=v,... | --params-file <file>] --write [--id <id>]`**
   - seats it against that project's placed part and writes the edit through core/snap/snapCommit.ts, the editor's own
   commit: pose, fitted params on both parts, attach parent. Guard openings, railing gaps and lifts are derived from
   the scene on load, never written. A new part is proposed at `--at` (default: the host's centre); a placed part
