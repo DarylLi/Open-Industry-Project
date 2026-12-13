@@ -52,8 +52,8 @@ export class SimController {
   /**
    * Supply device inputs by tag name - the part→PLC half of a custom part's device-IO bus (the tags its
    * behavior wrote). Latched; folded into the next {@link sampleInputs}. Held as given, so the caller hands it over:
-   * a fresh object it does not write again (the world's `behaviorTagWrites` builds one per step, as the output image
-   * is built fresh per scan and handed on the same way).
+   * an object it does not write again (the world's `behaviorTagWrites` builds a new one on a step a part's tags
+   * changed, as the output image is built fresh per scan and handed on the same way).
    */
   setExternalInputs(tags: ProcessImage): void {
     this.#externalInputs = tags

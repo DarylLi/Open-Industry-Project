@@ -38,10 +38,17 @@ export class BehaviorBus {
   private conveyorSpeedsRev = 0
   private conveyorSnapshotRev = -1
   private conveyorSnapshot: Record<string, number> | undefined = undefined
+  // tagWrites' table, made again only when a part's written tags or the list of parts changed (bumps tagsRev). A part
+  // hands over a new table on most of its calls, nearly always with the values it had (a 4,200-part line changed a
+  // value on 2.5% of them), and merging every part's tags on every step cost a twentieth of its step.
+  private tagsRev = 0
+  private flatRev = -1
+  private flat: Record<string, number | boolean | string> = {}
 
   /** attach a record; it runs after every record attached before it */
   add(rec: BehaviorRecord): void {
     this.behaviors.push(rec)
+    this.tagsRev++
   }
 
   /** the record attached last (a builder tags the one it just attached with its part id) */
@@ -100,17 +107,24 @@ export class BehaviorBus {
     this.partsRunning = running
   }
 
-  /** part→PLC: hold the tags a part wrote on its call. Refused outside the parts phase. */
+  /** part→PLC: hold the tags a part wrote on its call. Refused outside the parts phase. A table with the values the
+   *  part holds already is not taken: the part keeps the one it has, and tagWrites its table. */
   setPartTags(b: BehaviorRecord, tags: Record<string, number | boolean | string>): void {
     if (!this.partsRunning) throw new Error("a part's tags are written in the parts phase of a step only (src/plc/DEVICE-IO.md, the program scans on a worker of its own)")
+    const held = b.tags
+    if (held === tags || (held !== undefined && sameTags(held, tags))) return
     ;(b as { tags?: Record<string, number | boolean | string> }).tags = tags
+    this.tagsRev++
   }
 
   /** part→PLC: the tags behaviors wrote on the last step, flattened across parts in attach order, last wins,
-   *  partId-gated (SimWorld.behaviorTagWrites) */
+   *  partId-gated (SimWorld.behaviorTagWrites). The same object until one of them changes: read only. */
   tagWrites(): Record<string, number | boolean | string> {
+    if (this.flatRev === this.tagsRev) return this.flat
     const flat: Record<string, number | boolean | string> = {}
     for (const b of this.behaviors) if (b.partId && b.tags) Object.assign(flat, b.tags)
+    this.flat = flat
+    this.flatRev = this.tagsRev
     return flat
   }
 
@@ -197,11 +211,24 @@ export class BehaviorBus {
     let n = 0
     for (const b of this.behaviors) if (!gone.has(b)) this.behaviors[n++] = b
     this.behaviors.length = n
+    this.tagsRev++
   }
 
   /** destroy every behavior instance and drop the records (the world is going) */
   destroyAll(): void {
     for (const b of this.behaviors) behavior.destroy(b.handle)
     this.behaviors.length = 0
+    this.tagsRev++
   }
+}
+
+/** the same tags with the same values (as `!==` compares them) */
+function sameTags(a: Record<string, number | boolean | string>, b: Record<string, number | boolean | string>): boolean {
+  let n = 0
+  for (const k in a) {
+    if (a[k] !== b[k] || !(k in b)) return false
+    n++
+  }
+  for (const _ in b) n--
+  return n === 0
 }

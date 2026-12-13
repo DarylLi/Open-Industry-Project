@@ -47,3 +47,8 @@ export function writeTravel(t: TravelCount, pulse: boolean, tags: Record<string,
   if (t.pulseKey) tags[t.pulseKey] = pulse
   if (t.encoderKey) tags[t.encoderKey] = t.odo
 }
+
+/** Whether `tags` already hold what {@link writeTravel} would write, so a waiting part's table need not be copied */
+export function travelWritten(t: TravelCount, pulse: boolean, tags: Readonly<Record<string, number | boolean | string>> | undefined): boolean {
+  return (!t.pulseKey || tags?.[t.pulseKey] === pulse) && (!t.encoderKey || tags?.[t.encoderKey] === t.odo)
+}

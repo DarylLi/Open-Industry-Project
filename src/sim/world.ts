@@ -63,7 +63,7 @@ import { CargoRegistry } from './cargoRegistry'
 import { DECK_AXES } from './conveyorContacts'
 import { ConveyorFacets } from './conveyorFacets'
 import { newSleepState, noteCall, stillWaiting, waitCheck, waits } from './partSleep'
-import { advanceTravel, newTravelCount, writeTravel } from './travelCount'
+import { advanceTravel, newTravelCount, travelWritten, writeTravel } from './travelCount'
 import { driveDeckEntries } from './deckDrive'
 import { DrivenContacts } from './drivenContacts'
 import { SimFlowFacts } from './flowFacts'
@@ -530,8 +530,11 @@ export class SimWorld implements SimCore<BoxFrame> {
   private countWaiting(b: BehaviorRecord, dt: number): void {
     const tr = b.travel
     if (tr !== undefined && tr.on && tr.speed !== 0) {
+      const pulse = advanceTravel(tr, dt)
+      // a pulse-only count reads the same on most steps: the part's table is copied only when it changes
+      if (travelWritten(tr, pulse, b.tags)) return
       const tags = { ...b.tags }
-      writeTravel(tr, advanceTravel(tr, dt), tags)
+      writeTravel(tr, pulse, tags)
       this.bus.setPartTags(b, tags)
     }
   }
