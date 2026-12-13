@@ -45,6 +45,29 @@ describe('custom-part behavior runtime (SDK)', () => {
     }
   })
 
+  it('throws on a bit call to a tag a param declares REAL, naming the number call', () => {
+    const src = (body: string) => `definePart({
+      params: {
+        speedTag: { type: 'tag', dir: 'in', stType: 'REAL', default: 'Speed' },
+        countTag: { type: 'tag', dir: 'in', stType: 'INT', default: 'Count' },
+        runTag: { type: 'tag', dir: 'in', stType: 'BOOL', default: 'Run' },
+      },
+      step(ctx) { ${body} },
+    })`
+    const run = (body: string): string => {
+      const h = create(src(body), '{}')
+      const out = step(h, JSON.stringify({ simTime: 0, position: [0, 0, 0], forward: [1, 0, 0], tags: { Speed: 0.4, Count: 3, Run: true } }), 1 / DEFAULT_SIM_HZ)
+      const err = error()
+      destroy(h)
+      return out === '{}' ? err : ''
+    }
+    expect(run('ctx.readTag(ctx.params.speedTag)')).toMatch(/readTag\('Speed'\): the param speedTag declares it REAL.*Use ctx\.readNumber/)
+    expect(run('const p = ctx.params; ctx.rising(p.speedTag)')).toMatch(/rising.*readNumber/)
+    expect(run('ctx.writeTag(ctx.params.speedTag, true)')).toMatch(/writeTag.*writeNumber/)
+    // a number written, a number read, an INT read as non-zero and a BOOL all run
+    expect(run('ctx.writeTag(ctx.params.speedTag, 0.5); ctx.readNumber(ctx.params.speedTag); ctx.readTag(ctx.params.countTag); ctx.readTag(ctx.params.runTag)')).toBe('')
+  })
+
   it('overridden params flow through (the Inspector edit path)', () => {
     const h = create(CONVEYOR, JSON.stringify({ speed: 2.5 }))
     expect(svOf(step(h, input([1, 0, 0]), 1 / DEFAULT_SIM_HZ))).toEqual([2.5, 0, 0])

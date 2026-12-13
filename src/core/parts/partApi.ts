@@ -778,7 +778,8 @@ export interface PartContext<P extends ParamSchema = ParamSchema, J extends stri
    * is fully on and the reading is steady. An unknown link reads 0.
    */
   weight(link: string): number
-  /** read a BOOL PLC tag (device I/O bus); a numeric tag reads as `!== 0`, an absent tag as false */
+  /** read a BOOL PLC tag (device I/O bus); an INT tag reads as `!== 0`, an absent tag as false. On a tag a param
+   *  declares REAL it throws: read a set point with {@link readNumber} */
   readTag(name: string): boolean
   /**
    * Is `name` currently driven by a controller - declared as an output of the attached PLC program (or, later,
@@ -790,7 +791,8 @@ export interface PartContext<P extends ParamSchema = ParamSchema, J extends stri
    * only on program attach/detach, never mid-scan.
    */
   tagDriven(name: string): boolean
-  /** write a PLC tag the program reads as an input: a boolean for a BOOL tag, a finite number for INT/REAL */
+  /** write a PLC tag the program reads as an input: a boolean for a BOOL tag, a finite number for INT/REAL. A boolean
+   *  to a tag a param declares REAL throws */
   writeTag(name: string, value: boolean | number): void
   /**
    * Read a text PLC tag: a STRING variable the program writes (a label to print, a recipe name). An absent tag, or
@@ -852,8 +854,9 @@ export interface PartContext<P extends ParamSchema = ParamSchema, J extends stri
    * tick's value and reads identically regardless of part order - no callbacks, no determinism hazard.
    * Use it to handle an event once (latch a command, pulse a counter, accept a handshake's execute) instead
    * of stashing a `prev` flag and diffing it by hand - the pattern that silently drops edges over the async
-   * tag bus. A numeric tag counts as the boolean `!== 0`; an absent tag is `false`, so a tag that is already
-   * true on the first tick reads as a rising edge (initial state is treated as `false`).
+   * tag bus. An INT tag counts as the boolean `!== 0`, and one a param declares REAL throws; an absent tag
+   * is `false`, so a tag that is already true on the first tick reads as a rising edge (initial state is treated as
+   * `false`).
    */
   rising(name: string): boolean
   /** True for the single tick a BOOL tag goes **true → false** - the falling-edge twin of {@link rising}

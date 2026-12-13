@@ -136,6 +136,18 @@ function tagKey(name: string): string {
   return key
 }
 
+/** The tags this part's params declare REAL, by tag key, with the param that names each. */
+function realTagsOf(schema: ParamSchema | undefined, params: Record<string, ParamValue>): Map<string, { param: string; stType: string }> {
+  const out = new Map<string, { param: string; stType: string }>()
+  for (const key of Object.keys(schema ?? {})) {
+    const spec = schema![key]
+    if (spec?.type !== 'tag' || spec.stType !== 'REAL') continue
+    const name = params[key]
+    if (typeof name === 'string' && name !== '') out.set(tagKey(name), { param: key, stType: spec.stType })
+  }
+  return out
+}
+
 /** A cargo-spawn request this tick (C-spawn); the host fulfills it after step(). */
 type SpawnReq = { part?: string; params?: Record<string, number | boolean | string>; kind?: 'box' | 'pallet' | 'tote'; size?: [number, number, number]; color?: [number, number, number]; mass?: number; offset?: [number, number, number]; yaw?: number; marks?: Record<string, CargoMark> }
 /** one ctx.wrap request: stretch-wrap the load in `zone` up to `upTo` m above the part origin */
@@ -446,6 +458,12 @@ export function create(source: string, paramsJson = '{}', jointsJson?: string, a
     })
     const servoHandles: Record<string, Servo> = {}
     for (const [name, ax] of servos) servoHandles[name] = servoHandle(ax)
+    // a bit call on a REAL tag reads a set point of 0.4 as TRUE: it throws, naming the number call to use
+    const realTags = realTagsOf(def.params, params)
+    const bitOnReal = (name: string, call: string, use: string): void => {
+      const real = realTags.get(tagKey(name))
+      if (real) throw new Error(`${call}('${name}'): the param ${real.param} declares it ${real.stType}, and ${call} reads it as a bit. Use ctx.${use}`)
+    }
     Object.freeze(servoHandles)
     const out = {
       sv: [0, 0, 0] as [number, number, number],
@@ -761,6 +779,7 @@ export function create(source: string, paramsJson = '{}', jointsJson?: string, a
       readTag: (name: string) => {
         return readBoolTag(tagsBox.cur[tagKey(name)])
       },
+        bitOnReal(name, 'readTag', 'readNumber')
       readText: (name: string) => {
         const v = tagsBox.cur[tagKey(name)]
         return typeof v === 'string' ? v : ''
@@ -776,7 +795,10 @@ export function create(source: string, paramsJson = '{}', jointsJson?: string, a
       writeTag: (name: string, value: boolean | number) => {
         if (typeof value === 'number') {
           if (Number.isFinite(value)) out.tags[tagKey(name)] = value
-        } else out.tags[tagKey(name)] = value === true
+        } else {
+          bitOnReal(name, 'writeTag', 'writeNumber')
+          out.tags[tagKey(name)] = value === true
+        }
       },
       readNumber: (name: string) => {
         const v = tagsBox.cur[tagKey(name)]
@@ -807,10 +829,12 @@ export function create(source: string, paramsJson = '{}', jointsJson?: string, a
       rising: (name: string) => {
         const key = tagKey(name)
         return readBoolTag(tagsBox.cur[key]) && !readBoolTag(tagsBox.prev[key])
+        bitOnReal(name, 'rising', 'readNumber')
       },
       falling: (name: string) => {
         const key = tagKey(name)
         return !readBoolTag(tagsBox.cur[key]) && readBoolTag(tagsBox.prev[key])
+        bitOnReal(name, 'falling', 'readNumber')
       },
       used: () => inUsed.used,
       dispense: (link: string) => {
