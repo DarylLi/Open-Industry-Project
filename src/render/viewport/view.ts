@@ -326,7 +326,10 @@ export class RenderView implements IRenderView, IRenderViewTestSurface {
   // is in its own group outside partsGroup, so it renders + casts wall shadows + drives lighting
   // like a real building, but is never raycast, selected, box-selected, frozen, or serialized. It is
   // not a scene part. Cleared as soon as the scene gains a building (no double building).
-  readonly backdropGroup = new Group()
+  // A bundle group like partsGroup: drawn directly it cost ~55 draws a frame (main pass plus the key
+  // shadow, which redraws every running frame) on a building-less scene. Its root carries a partId
+  // ('__backdrop'), so the replay refresh attributes its draws like any building's.
+  readonly backdropGroup = createBundleCapableGroup()
   backdrop: { visual: PartVisual; part: BuildingPart } | null = null
   lastScene: SceneJSON | null = null
   // last-computed per-part neighbour-derived contexts (resolveScene), kept so a package hot-reload
@@ -2001,6 +2004,7 @@ export class RenderView implements IRenderView, IRenderViewTestSurface {
     for (const resolve of this.warm.revealWaiters) resolve()
     this.warm.revealWaiters = []
     releaseBundleGroup(this.partsGroup) // forget the bundle registration (a remount re-creates it)
+    releaseBundleGroup(this.backdropGroup)
     this.xr?.dispose() // ends any live session; its resumeLoop no-ops once disposed
     this.cameraFeeds.dispose()
     cancelAnimationFrame(this.rafId)
@@ -2255,15 +2259,15 @@ export class RenderView implements IRenderView, IRenderViewTestSurface {
     // and a beam hidden in that window would otherwise never come back. Cheap: one flag per beam,
     // and the instance-buffer rewrite runs only when something actually moved/retinted/(un)hid.
     syncSensorBeams()
-    // the non-content backdrop building animates (dock doors/fans) like any building, but isn't an
-    // entry, so it's ticked here
+    // the non-content backdrop building animates (dock doors) like any building, but isn't an
+    // entry, so it's ticked here and marked by its own part id, as the registry loops above do
     if (this.backdropGroup.visible && this.backdrop) {
       const o = this.backdrop.visual.object
-      // a door easing reports true; with no part id to mark for the replay refresh, the backdrop re-records
+      const id = this.backdrop.part.id
       if ((o.userData.tick as ((dt: number, running: boolean) => boolean | void) | undefined)?.(animDt, simActive) === true) {
-        notifyBundleStructureChanged()
+        markBundleDirtyPart(id)
       }
-      ;(o.userData.viewTick as PartViewTick | undefined)?.(this.camera, firstPerson)
+      if ((o.userData.viewTick as PartViewTick | undefined)?.(this.camera, firstPerson) === true) markBundleDirtyPart(id)
     }
     // the probe pass above consumed this frame's dirtiness; the next stopped re-probe waits for a seam
     if (probeBeams) this.beamProbeDirty = false

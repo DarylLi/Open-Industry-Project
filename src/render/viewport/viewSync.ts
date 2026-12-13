@@ -420,8 +420,8 @@ export function syncScene(view: SyncHost, scene: SceneJSON, opts?: { load?: bool
 /**
  * Show/hide the non-content warehouse backdrop. Built lazily the first time a building-less scene
  * is synced and kept thereafter (toggled visible), so switching between building-less scenes doesn't
- * thrash the GLB load. It's a normal building visual in {@link backdropGroup} (outside partsGroup),
- * so it renders and lights like any building, but picking,
+ * thrash the GLB load. It's a normal building visual in {@link backdropGroup} (outside partsGroup,
+ * in a render bundle of its own), so it renders and lights like any building, but picking,
  * selection, and serialization - all keyed off scene parts / entries - never see it.
  */
 export function syncBackdrop(view: SyncHost, show: boolean): void {
@@ -433,6 +433,8 @@ export function syncBackdrop(view: SyncHost, show: boolean): void {
     view.backdropGroup.add(visual.object)
     view.backdrop = { visual, part }
   }
+  // the group records into a render bundle, so showing or hiding it changes the draw list
+  if (view.backdropGroup.visible !== show) notifyBundleStructureChanged()
   view.backdropGroup.visible = show
 }
 

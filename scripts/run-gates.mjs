@@ -289,6 +289,10 @@ const GATES = [
     why: 'see-through cargo (a clear bottle) is drawn over the bundled belt behind it, and the belt shows through: parity against ?nobundle, stopped and running. In the main pass the bundles painted over it, and made to write depth it erased the belt',
   },
   {
+    script: 'verify-backdrop-bundle.mjs',
+    why: "the backdrop building (shown when the scene has no building) draws from a render bundle: none of its meshes reach the direct draw path, where they cost ~41 draws a frame in the main pass plus the key shadow, which redraws every running frame. Parity against ?nobundle idle, after a camera move, and after undo hides it and redo shows it again. With the group made plain again the bundled count reads 41 and the gate fails",
+  },
+  {
     script: 'verify-bundle-camera-integrity.mjs',
     why: "a replayed render bundle must never render from a LIGHT camera. three's camera family are process-wide singleton uniform nodes fed from nodeFrame.camera, and _renderScene restores renderId but NOT the camera across a nested render (ShadowNode's shadow-map pass) - so the singletons come back holding the light camera and the shared-group upload ships it into every baked draw. The gate forces that nested render to fire INSIDE the bundle walk (three separate guards normally suppress it) and checks the cameraViewMatrix node after each view-camera bundle replays. When the scene's own draw order puts the shadow node in the camera-owner group, the gate moves it to a later group, so the repair pass is tested whatever three's render-list sort does. Checked to bite: with the repair disabled every check reads DIRTY",
   },
