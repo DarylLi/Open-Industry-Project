@@ -39,10 +39,12 @@ a part throws.
   takes each without an error: a param the script reads that the part does not declare (also through
   `const p = ctx.params` or a destructuring), a joint, lamp or gripper the script writes that the rig lacks, and a
   model node or material a mesh link names (`node`, `keepNode`, `hideNodes`, `materials`) that the file does not have.
-  A rig with a fixed conveying deck is also tried alone: a case and a pallet are set on the deck, the part runs for
-  five seconds, and `trial` lines say where each rested, how it moved and what it ended against (notes of kind
-  `trial` in `--json`; `--no-trial` skips it). They are facts, never problems, and only the CLI runs them. A load
-  that would stand in a guide or under an arch is not tried, and the line names the links it does not fit between.
+  A conveying rig is also tried alone: a case and a pallet are set down where cargo comes in (a straight bed's -X end,
+  else a port of flow `in`, else the centre of the largest fixed level deck) and the part runs until the load leaves
+  by an outfeed (the bed's +X end, or a port of flow `out` or `both`), or for as long as its decks end to end take at
+  0.25 m/s, 5 to 40 s. `trial` lines say where each rested, how it moved, and whether it left by an outfeed or what it
+  ended against (notes of kind `trial` in `--json`; `--no-trial` skips it). They are facts, never problems, and only
+  the CLI runs them. A load that would be set down in a solid is not tried, and the line names the links it stands in.
   `--load 0.16x0.22x0.12` tries a box of that size (length x width x height, m) in place of the case and the pallet:
   the product a narrow machine is made for.
 - **`npm run inspect-glb -- <file.glb> [--json]`** - a model's node tree: names, local TRS, materials, subtree boxes,

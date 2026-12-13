@@ -1431,11 +1431,11 @@ a part's declared bed, never to a deck, so without one the machine can only be p
 
 3. Run `npm run check-part`. It warns when the decks are not where the bed is, with the offset that puts them there,
    and when the bed's length is not the decks'. A rig that conveys with no bed declared says so in the readout.
-   Its `trial` lines say what a case and a pallet did when set on the largest fixed deck with the part running
-   alone: where each rested against the deck top, how far and which way it moved, where it ended and what it was
-   touching. A load that does not move is tried again with each BOOL signal the program drives held TRUE, one at a time. The
-   lines are facts: a load riding off the end of a lone conveyor is expected, and one that rests above the deck
-   or ends against a named link has a solid in its way. A load that never moves may only be waiting for signals the
+   Its `trial` lines say what a case and a pallet did when set down at the infeed (the bed's -X end, or a port of
+   flow `in`) with the part running alone: where each rested against the deck top, how far and which way it moved,
+   and whether it left by an outfeed or where it ended and what it was touching. A load that does not move is tried
+   again with each BOOL signal the program drives held TRUE, one at a time. The lines are facts: a load leaving by an
+   outfeed is the part working, and one that rests above the deck or ends against a named link has a solid in its way. A load that never moves may only be waiting for signals the
    trial does not give together. A case too big for the lane is not tried, and the line names the links it would
    stand in: give the machine's own product with `--load <length>x<width>x<height>` (m).
 4. Run `npm run snap-part -- <folder> --onto oip.roller-conveyor --at 3,0,0` to see a neighbour's end meet the

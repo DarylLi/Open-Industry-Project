@@ -1,5 +1,5 @@
-// Two checks of a rig's conveying decks at rest, for check-part. Both are mistakes an imported model makes, and
-// neither stops the part loading.
+// Checks of a rig's conveying decks, for check-part. Each is a mistake an imported model makes, and
+// none stops the part loading.
 //
 // A fixed solid standing up through a conveying surface, inside its lane: cargo riding the deck runs into it and
 // the run looks like a jam. The usual cause is a machine body boxed a centimetre taller than its belt. A solid that
@@ -7,9 +7,11 @@
 // dips as it crosses the seam and catches on the solid's end.
 //
 // Decks that are not where the part's declared straight bed is: neighbours snap to the bed, not to the decks.
+//
+// A port no conveying link reaches at any pose the rig's joints can take: a neighbour seated there gets no cargo.
 
-import type { RigGeometry, RigLink } from '../parts/partPackage'
-import { linkHalfExtents, qApply, rigWorldPoses, type LinkPose, type RigParams, type Vec3 } from './rigPose'
+import type { RigGeometry, RigJoint, RigLink } from '../parts/partPackage'
+import { linkHalfExtents, qApply, qConjugate, qMul, rigWorldPoses, type LinkPose, type Quat, type RigParams, type Vec3 } from './rigPose'
 import { rigLinkEmitsBody } from './rigLinkBody'
 
 export interface LaneObstruction {
@@ -105,34 +107,87 @@ export interface PortOffDeck {
   rise: number
 }
 
+/** revolute joints are tried at least every this many radians across their limits */
+const TURN_STEP = Math.PI / 8
+/** prismatic joints are tried at this many evenly spaced points across their limits, the ends included */
+const SLIDE_STEPS = 5
+/** with more driving joints than this, each is swept alone with the others at rest, and all at each end together */
+const GRID_JOINTS = 2
+
+/** The values one joint is tried at: its ends, its rest (0 when inside the limits) and evenly between. */
+function jointStops(j: RigJoint): number[] {
+  const lo = Math.min(j.min, j.max)
+  const hi = Math.max(j.min, j.max)
+  if (!(hi > lo)) return [lo]
+  const n = j.type === 'revolute' ? Math.max(1, Math.ceil((hi - lo) / TURN_STEP)) : SLIDE_STEPS - 1
+  const out = Array.from({ length: n + 1 }, (_, i) => lo + ((hi - lo) * i) / n)
+  if (lo < 0 && hi > 0) out.push(0)
+  return out
+}
+
+/**
+ * The joint values to judge the links `under` at: every pose the joints that carry them can take, sampled. Only the
+ * joints that move one of those links count, and a follower (`mimic`) takes its leader's value through the pose
+ * resolver, so it is not swept itself. With no such joint the one answer is the rest pose.
+ */
+export function jointPoseSamples(geo: RigGeometry, under: (l: RigLink) => boolean): Record<string, number>[] {
+  const byName = new Map(geo.links.map((l) => [l.name, l]))
+  const carriers = new Set<string>()
+  for (const l of geo.links) {
+    if (!under(l)) continue
+    for (let at: RigLink | undefined = l, n = 0; at && n <= geo.links.length; at = at.parent ? byName.get(at.parent) : undefined, n++) carriers.add(at.name)
+  }
+  const driving = geo.joints.filter((j) => !j.mimic && carriers.has(j.link))
+  if (driving.length === 0) return [{}]
+  const stops = driving.map(jointStops)
+  if (driving.length <= GRID_JOINTS) {
+    let grid: Record<string, number>[] = [{}]
+    driving.forEach((j, k) => (grid = grid.flatMap((g) => stops[k]!.map((v) => ({ ...g, [j.name]: v })))))
+    return grid
+  }
+  const out: Record<string, number>[] = [{}]
+  driving.forEach((j, k) => {
+    for (const v of stops[k]!) out.push({ [j.name]: v })
+  })
+  out.push(Object.fromEntries(driving.map((j) => [j.name, Math.min(j.min, j.max)])), Object.fromEntries(driving.map((j) => [j.name, Math.max(j.min, j.max)])))
+  return out
+}
+
 /**
  * The ports cargo cannot reach: each point more than 2 cm in plan, or 5 cm in height, from every level conveying
- * box of the rig at rest. A link a joint moves counts in plan only, since its height is the joint's. Empty when the
- * rig has no conveying box, because its surface is then made some other way.
+ * box of the rig at every pose its joints can take (a turntable's deck reaches its side ports turned, a lift's at the
+ * top of its travel). The nearest miss is the one reported. Empty when the rig has no conveying box, because its
+ * surface is then made some other way.
  */
 export function portsOffDeck(geo: RigGeometry, params: RigParams, ports: readonly { name: string; at: readonly [number, number, number] }[]): PortOffDeck[] {
-  const poses = rigWorldPoses(geo, {}, undefined, 1, params)
-  const moves = movedBy(geo)
-  const decks: { name: string; box: Box; moved: boolean }[] = []
-  for (const l of geo.links) {
-    const pose = poses.get(l.name)
-    if (!l.conveys || l.array || l.shape.kind !== 'box' || !pose) continue
-    if (qApply(pose.quat, [0, 1, 0])[1] < 0.999) continue
-    decks.push({ name: l.name, box: worldBox(linkHalfExtents(l, params), pose), moved: moves(l) })
-  }
   const off: PortOffDeck[] = []
-  if (decks.length === 0) return off
-  for (const p of ports) {
-    const [x, y, z] = p.at
-    let best: PortOffDeck | null = null
-    let reached = false
-    for (const d of decks) {
-      const gap = Math.hypot(Math.max(d.box.min[0] - x, 0, x - d.box.max[0]), Math.max(d.box.min[2] - z, 0, z - d.box.max[2]))
-      const rise = d.moved ? 0 : y - d.box.max[1]
-      if (gap <= 0.02 && Math.abs(rise) <= 0.05) reached = true
-      if (best === null || gap + Math.abs(rise) < best.gap + Math.abs(best.rise)) best = { port: p.name, deck: d.name, gap, rise }
+  const conveying = geo.links.filter((l) => l.conveys && !l.array && l.shape.kind === 'box')
+  if (conveying.length === 0 || ports.length === 0) return off
+  const best = new Map<string, PortOffDeck>()
+  const reached = new Set<string>()
+  for (const values of jointPoseSamples(geo, (l) => conveying.includes(l))) {
+    const poses = rigWorldPoses(geo, values, undefined, 1, params)
+    for (const l of conveying) {
+      const pose = poses.get(l.name)
+      if (!pose || qApply(pose.quat, [0, 1, 0])[1] < 0.999) continue
+      const box = worldBox(linkHalfExtents(l, params), pose)
+      for (const p of ports) {
+        if (reached.has(p.name)) continue
+        const [x, y, z] = p.at
+        const gap = Math.hypot(Math.max(box.min[0] - x, 0, x - box.max[0]), Math.max(box.min[2] - z, 0, z - box.max[2]))
+        const rise = y - box.max[1]
+        if (gap <= 0.02 && Math.abs(rise) <= 0.05) {
+          reached.add(p.name)
+          continue
+        }
+        const was = best.get(p.name)
+        if (!was || gap + Math.abs(rise) < was.gap + Math.abs(was.rise)) best.set(p.name, { port: p.name, deck: l.name, gap, rise })
+      }
     }
-    if (!reached && best) off.push(best)
+  }
+  for (const p of ports) {
+    const miss = best.get(p.name)
+    if (!reached.has(p.name) && miss) off.push(miss)
   }
   return off
 }
@@ -220,53 +275,125 @@ function pastDecks(box: Box, deck: RestDeck, decks: readonly RestDeck[], top: nu
   return past
 }
 
+/** a deck tilted further than this from level (its local up from world up) has no top cargo rides on */
+const STEEP = Math.cos(Math.PI / 4)
+
+/** A conveying box as the lane check reads it: its pose, half size and the inverse of its turn, to read other boxes in its frame. */
+interface LaneDeck {
+  name: string
+  pose: LinkPose
+  half: Vec3
+  inv: Quat
+  /** its top faces up: ports and neighbouring decks at its height tell which ways it runs */
+  level: boolean
+}
+
+/** the box (half size, pose) as seen in `d`'s frame, the smallest box along d's axes that holds it */
+function boxIn(d: LaneDeck, half: Vec3, pose: LinkPose): Box {
+  const rel: LinkPose = { pos: qApply(d.inv, [pose.pos[0] - d.pose.pos[0], pose.pos[1] - d.pose.pos[1], pose.pos[2] - d.pose.pos[2]]), quat: qMul(d.inv, pose.quat) }
+  return worldBox(half, rel)
+}
+
+/** Do two turned boxes overlap? The separating-axis test over their 15 axes. */
+function boxesOverlap(ha: Vec3, a: LinkPose, hb: Vec3, b: LinkPose): boolean {
+  const A = [qApply(a.quat, [1, 0, 0]), qApply(a.quat, [0, 1, 0]), qApply(a.quat, [0, 0, 1])]
+  const B = [qApply(b.quat, [1, 0, 0]), qApply(b.quat, [0, 1, 0]), qApply(b.quat, [0, 0, 1])]
+  const t: Vec3 = [b.pos[0] - a.pos[0], b.pos[1] - a.pos[1], b.pos[2] - a.pos[2]]
+  const dot = (u: Vec3, v: Vec3): number => u[0] * v[0] + u[1] * v[1] + u[2] * v[2]
+  const axes: Vec3[] = [...A, ...B]
+  for (const u of A) for (const v of B) axes.push([u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]])
+  for (const n of axes) {
+    if (dot(n, n) < 1e-12) continue
+    const ra = ha[0] * Math.abs(dot(A[0]!, n)) + ha[1] * Math.abs(dot(A[1]!, n)) + ha[2] * Math.abs(dot(A[2]!, n))
+    const rb = hb[0] * Math.abs(dot(B[0]!, n)) + hb[1] * Math.abs(dot(B[1]!, n)) + hb[2] * Math.abs(dot(B[2]!, n))
+    if (Math.abs(dot(t, n)) > ra + rb - 1e-9) return false
+  }
+  return true
+}
+
 /**
  * The solids of a rig that stand in a conveying lane at rest, at these params.
  *
- * A deck is a `conveys` box link lying flat. A solid counts when it is a fixed collision body that starts at or
- * below the deck's top, ends above it, and reaches into the deck in plan. Left out, since they are in the lane on
- * purpose or not at rest: a link a joint moves (a stop blade, a pusher), a side guard or rail, an arrayed link,
- * another deck, and a wall that comes in from one side of the deck (a frame member or a guide narrowing the lane).
- * Which ways a deck runs, and so which are its sides and which its ends, comes from the part's `ports` where one's
- * line crosses the deck ({@link runsOf}).
+ * A deck is a fixed `conveys` box link whose top faces up, level or pitched (a helix's slats, an incline), turned any
+ * way in plan. Each deck is judged in its own frame. A solid counts when it is a fixed collision body that crosses
+ * the deck's top inside the deck's outline, so cargo riding the deck runs into it. Left out, since they are in the
+ * lane on purpose or not at rest: a link a joint moves (a stop blade, a pusher), a side guard or rail, an arrayed
+ * link, another deck, and a wall that comes in from one side of the deck (a frame member or a guide narrowing the
+ * lane). Which ways a level deck runs, and so which are its sides and which its ends, comes from the part's `ports`
+ * where one's line crosses the deck ({@link runsOf}). A pitched deck runs along its own X, the way a conveying link
+ * drives.
  *
- * A solid that stops within DIP under the deck's top counts as well when it reaches to within INSET of an end of
- * the deck where no other deck covers it, or past it, with `past` set (negative when it stops short). Cargo rides
- * up to DIP into a deck, so cargo coming on from a neighbour meets that end face.
+ * On a level deck, a solid that stops within DIP under the deck's top counts as well when it reaches to within
+ * INSET of an end of the deck where no other deck covers it, or past it, with `past` set (negative when it stops
+ * short). Cargo rides up to DIP into a deck, so cargo coming on from a neighbour meets that end face.
  */
 export function laneObstructions(geo: RigGeometry, params: RigParams, ports: readonly LanePort[] = []): LaneObstruction[] {
   const poses = rigWorldPoses(geo, {}, undefined, 1, params)
   const moves = movedBy(geo)
-  const decks = restDecks(geo, params, poses)
+  const decks: LaneDeck[] = []
+  for (const l of geo.links) {
+    const pose = poses.get(l.name)
+    if (!l.conveys || l.array || l.shape.kind !== 'box' || !pose || moves(l)) continue
+    const up = qApply(pose.quat, [0, 1, 0])[1]
+    if (up < STEEP) continue
+    decks.push({ name: l.name, pose, half: linkHalfExtents(l, params), inv: qConjugate(pose.quat), level: up >= 0.999 })
+  }
   if (decks.length === 0) return []
+  // each deck's own outline, and the level decks as each level deck sees them
+  const own = (d: LaneDeck): RestDeck => ({ name: d.name, box: { min: [-d.half[0], -d.half[1], -d.half[2]], max: [d.half[0], d.half[1], d.half[2]] } })
+  const portsIn = (d: LaneDeck): LanePort[] =>
+    ports.map((p) => {
+      const at = qApply(d.inv, [p.at[0] - d.pose.pos[0], p.at[1] - d.pose.pos[1], p.at[2] - d.pose.pos[2]])
+      const out = qApply(d.inv, [p.out[0], 0, p.out[1]])
+      return { at, out: [out[0], out[2]] as const, ...(p.width !== undefined ? { width: p.width } : {}) }
+    })
+  const seen = new Map<LaneDeck, { runs: (0 | 2)[]; level: RestDeck[] }>()
+  const viewOf = (d: LaneDeck): { runs: (0 | 2)[]; level: RestDeck[] } => {
+    let v = seen.get(d)
+    if (!v) {
+      const level = d.level ? decks.filter((o) => o.level).map((o) => (o === d ? own(d) : { name: o.name, box: boxIn(d, o.half, o.pose) })) : [own(d)]
+      v = { runs: d.level ? runsOf(own(d), portsIn(d)) : [0], level }
+      seen.set(d, v)
+    }
+    return v
+  }
   const out: LaneObstruction[] = []
   for (const l of geo.links) {
     const pose = poses.get(l.name)
-    if (!pose || l.array || l.sideGuard || l.sideRail || moves(l) || !rigLinkEmitsBody(l, params)) continue
-    const box = worldBox(linkHalfExtents(l, params), pose)
+    if (!pose || l.conveys || l.array || l.sideGuard || l.sideRail || moves(l) || !rigLinkEmitsBody(l, params)) continue
+    const half = linkHalfExtents(l, params)
     for (const d of decks) {
-      const top = d.box.max[1]
+      const box = boxIn(d, half, pose)
+      const top = d.half[1]
       const under = box.max[1] <= top + RISE
-      if (under ? box.max[1] <= top - DIP : box.min[1] > top + RISE) continue
-      const ix = Math.min(box.max[0], d.box.max[0]) - Math.max(box.min[0], d.box.min[0])
-      const iz = Math.min(box.max[2], d.box.max[2]) - Math.max(box.min[2], d.box.min[2])
+      if (under ? !d.level || box.max[1] <= top - DIP : box.min[1] > top + RISE) continue
+      const ix = Math.min(box.max[0], d.half[0]) - Math.max(box.min[0], -d.half[0])
+      const iz = Math.min(box.max[2], d.half[2]) - Math.max(box.min[2], -d.half[2])
       // reaching in less than INSET is an edge touch, unless the solid is that thin and wholly inside
       const inX = ix > INSET || (ix > 0 && ix >= box.max[0] - box.min[0] - 1e-9)
       const inZ = iz > INSET || (iz > 0 && iz >= box.max[2] - box.min[2] - 1e-9)
       if (!inX || !inZ) continue
-      const runs = runsOf(d, ports)
+      // a turned solid's box in the deck's frame is larger than the solid: it has to cross the deck's top for real
+      if (!under) {
+        const skin: LinkPose = { pos: qApply(d.pose.quat, [0, top + RISE + 0.0005, 0]), quat: d.pose.quat }
+        skin.pos = [skin.pos[0] + d.pose.pos[0], skin.pos[1] + d.pose.pos[1], skin.pos[2] + d.pose.pos[2]]
+        if (!boxesOverlap([d.half[0], 0.0005, d.half[2]], skin, half, pose)) continue
+      }
+      const { runs, level } = viewOf(d)
+      const surfaceY = qApply(d.pose.quat, [0, top, 0])[1] + d.pose.pos[1]
+      const topY = worldBox(half, pose).max[1]
       if (under) {
-        const past = pastDecks(box, d, decks, top, runs)
+        const past = pastDecks(box, own(d), level, top, runs)
         if (past <= -INSET) continue
-        out.push({ link: l.name, deck: d.name, surfaceY: top, topY: box.max[1], inset: Math.min(ix, iz), past })
+        out.push({ link: l.name, deck: d.name, surfaceY, topY, inset: Math.min(ix, iz), past })
         break
       }
       // a wall comes in from one side of the lane. A solid that reaches only the deck's ends, or both its sides,
       // stands across the way the cargo runs.
       const sides = ([0, 2] as const).filter((a) => runs.length === 2 || !runs.includes(a))
-      const fromSide = (a: 0 | 2): boolean => (box.min[a] <= d.box.min[a]) !== (box.max[a] >= d.box.max[a])
+      const fromSide = (a: 0 | 2): boolean => (box.min[a] <= -d.half[a]) !== (box.max[a] >= d.half[a])
       if (sides.some(fromSide) && box.max[1] > top + WALL) continue
-      out.push({ link: l.name, deck: d.name, surfaceY: top, topY: box.max[1], inset: Math.min(ix, iz) })
+      out.push({ link: l.name, deck: d.name, surfaceY, topY, inset: Math.min(ix, iz) })
       break
     }
   }

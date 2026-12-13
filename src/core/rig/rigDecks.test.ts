@@ -99,6 +99,26 @@ describe('laneObstructions', () => {
     expect(laneObstructions(geo([motor]), {}, high)).toEqual([])
   })
 
+  it('checks the lane of a pitched deck turned in plan, as a helix slat is', () => {
+    // a slat 0.4 m along its run and 0.4 m wide, turned 30 deg in plan and pitched 12 deg, its centre at y = 1
+    const yaw = Math.PI / 6
+    const pitch = (12 * Math.PI) / 180
+    const q = (ax: [number, number, number], a: number): [number, number, number, number] => [ax[0] * Math.sin(a / 2), ax[1] * Math.sin(a / 2), ax[2] * Math.sin(a / 2), Math.cos(a / 2)]
+    const [x1, y1, z1, w1] = q([0, 1, 0], yaw)
+    const [x2, y2, z2, w2] = q([0, 0, 1], pitch)
+    const quat: [number, number, number, number] = [w1 * x2 + x1 * w2 + y1 * z2 - z1 * y2, w1 * y2 - x1 * z2 + y1 * w2 + z1 * x2, w1 * z2 + x1 * y2 - y1 * x2 + z1 * w2, w1 * w2 - x1 * x2 - y1 * y2 - z1 * z2]
+    const slat: RigLink = { name: 'slat', shape: { kind: 'box', size: [0.4, 0.04, 0.4] }, offset: [0, 0.98, 0], quat, conveys: true }
+    const geo = (links: RigLink[]): RigGeometry => ({ kind: 'rig', links: [slat, ...links], joints: [] })
+    // a bed block along the part's axes, standing 5 cm up through the middle of the slat
+    expect(laneObstructions(geo([box('block', [0.1, 0.1, 0.1], [0, 1.0, 0])]), {}).map((o) => o.link)).toEqual(['block'])
+    // a rail turned with the slat along its outer edge guides the cargo
+    expect(laneObstructions(geo([box('rail', [0.4, 0.12, 0.03], [0, 0.04, 0.19], { parent: 'slat' })]), {})).toEqual([])
+    // a frame under the low end of a pitched slat, reaching on past that end: along the slat's axes its box rises
+    // above the slat top beyond the end, but nowhere over the slat does it reach the top
+    const incline: RigLink = { name: 'slat', shape: { kind: 'box', size: [0.4, 0.04, 0.4] }, offset: [0, 1, 0], quat: [0, 0, Math.sin(pitch / 2), Math.cos(pitch / 2)], conveys: true }
+    expect(laneObstructions({ kind: 'rig', links: [incline, box('frame', [0.4, 0.1, 0.6], [-0.3, 0.92, 0])], joints: [] }, {})).toEqual([])
+  })
+
   it('reports a thin plate wholly inside the lane, and not one that only touches the edge', () => {
     expect(laneObstructions(rig([box('plate', [0.01, 0.5, 0.3], [0, 0.25, 0])]), {})).toHaveLength(1)
     expect(laneObstructions(rig([box('strip', [2, 0.405, 0.05], [0, 0.2025, 0.315])]), {})).toEqual([])
@@ -144,7 +164,20 @@ describe('portsOffDeck', () => {
     expect(off[1]?.rise).toBeCloseTo(0.2)
   })
 
-  it('takes a deck a joint lifts in plan only, and says nothing of a rig with no conveying box', () => {
+  it('passes a port a turning deck reaches at a pose its joint can take, and not one it never reaches', () => {
+    // a turntable: a 1.6 x 0.8 m deck on a frame turned about Y, its side ports where the deck's ends come turned a quarter
+    const table = (max: number): RigGeometry => ({
+      kind: 'rig',
+      links: [{ name: 'turn', shape: { kind: 'frame' }, offset: [0, 0, 0] }, box('top', [1.6, 0.04, 0.8], [0, 0.38, 0], { conveys: true, parent: 'turn' })],
+      joints: [{ name: 'turn', link: 'turn', type: 'revolute', axis: [0, 1, 0], min: 0, max }],
+    })
+    const ports = [{ name: 'Infeed', at: [-0.8, 0.4, 0] as const }, { name: 'Right', at: [0, 0.4, -0.8] as const }]
+    expect(portsOffDeck(table(Math.PI / 2), {}, ports)).toEqual([])
+    // turning at most 0.3 rad, the deck's end never comes to the side port
+    expect(portsOffDeck(table(0.3), {}, ports).map((o) => o.port)).toEqual(['Right'])
+  })
+
+  it('takes a deck a joint lifts at the top of its travel, and says nothing of a rig with no conveying box', () => {
     const lifted = box('bank', [0.4, 0.05, 1], [0, 0.1, 0], { conveys: true })
     const joints: RigJoint[] = [{ name: 'lift', link: 'bank', type: 'prismatic', axis: [0, 1, 0], min: 0, max: 0.3 }]
     expect(portsOffDeck(rig([lifted], joints), {}, [{ name: 'side', at: [0, 0.4, -0.5] }])).toEqual([])

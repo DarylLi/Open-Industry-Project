@@ -209,6 +209,33 @@ describe('validatePart', () => {
     expect(notInteractive.diagnostics).toContainEqual({ kind: 'package', message: 'useLinks: requires interactive: true' })
   })
 
+  // A hand state is reported when the first tick reports it, so a key built from the link name counts.
+  it('takes a hand state reported under a computed key', () => {
+    const doors: PackageManifest = { ...deck, geometry: { ...deck.geometry, links: [...(deck.geometry as unknown as { links: [] }).links, { name: 'HoodDoor', shape: { kind: 'frame' }, offset: [0, 0, 0] }] } as PackageManifest['geometry'] }
+    const computed = validatePart(doors, `definePart({
+      interactive: true,
+      useLinks: { HoodDoor: 'door_HoodDoor' },
+      params: { door_HoodDoor: { type: 'boolean', default: false } },
+      step(ctx) { for (const link of ['HoodDoor']) ctx.report('door_' + link, ctx.params['door_' + link] !== ctx.used(link)) },
+    })`)
+    expect(computed.diagnostics).toEqual([])
+    expect(computed.package?.useLinks).toEqual({ HoodDoor: 'door_HoodDoor' })
+    // a key computed for some other name is still no report of the hand state
+    const other = validatePart(doors, `definePart({
+      interactive: true,
+      useLinks: { HoodDoor: 'door_HoodDoor' },
+      params: { door_HoodDoor: { type: 'boolean', default: false } },
+      step(ctx) { for (const link of ['HoodDoor']) ctx.report('gate_' + link, true) },
+    })`)
+    expect(other.diagnostics.some((d) => /useLinks\.HoodDoor: names "door_HoodDoor".*ctx\.report/.test(d.message))).toBe(true)
+  })
+
+  it('takes an empty useLinks as no hand devices', () => {
+    const res = validatePart(deck, `definePart({ useLinks: {}, step() {} })`)
+    expect(res.diagnostics).toEqual([])
+    expect(res.package?.useLinks).toBeUndefined()
+  })
+
   it('rejects useParam without interactive: true', () => {
     const res = validatePart(deck, `definePart({
       useParam: 'active',

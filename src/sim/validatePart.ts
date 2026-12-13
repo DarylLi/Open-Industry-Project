@@ -72,10 +72,18 @@ export function validatePart(manifest: PackageManifest, behaviorSource: string):
   // One first tick at default params, with neutral inputs (no tags, no cargo): init() runs there
   // (embeddedBehavior defers it out of create()), and a step() that throws on its first tick (reading a
   // field of something undefined, the commonest generated-code slip) would otherwise surface only once placed and run.
-  if (decl.hasStep && step(handle, JSON.stringify({ simTime: 0, position: [0, 0, 0], forward: [1, 0, 0], tags: {} }), 1 / 60) === '{}') {
-    const e = error()
+  // The same tick says which params the part reports (ctx.report): a hand state or a setpoint the Inspector reads
+  // back has to be among them. A key the script computes shows here; a report on a branch the default params do not
+  // take (a speed reported in the unit a param picks) shows only in the source, so either counts.
+  let firstTick: Set<string> | null = null
+  if (decl.hasStep) {
+    const out = step(handle, JSON.stringify({ simTime: 0, position: [0, 0, 0], forward: [1, 0, 0], tags: {} }), 1 / 60)
+    const e = out === '{}' ? error() : ''
     if (e) diagnostics.push({ kind: 'load', message: `${decl.hasInit ? 'init() or step()' : 'step()'} threw on the first tick at default params: ${e}` })
+    else firstTick = new Set(Object.keys((JSON.parse(out) as { values?: Record<string, unknown> }).values ?? {}))
   }
+  // a step() that threw has already failed the part, and says nothing about what it reports
+  const reports = (param: string): boolean => firstTick === null || firstTick.has(param) || reportsParam(behaviorSource, param)
   destroy(handle)
   error() // a dispose() that threw is reported by destroy(); validation has nothing to add, so drop it
 
@@ -145,7 +153,7 @@ export function validatePart(manifest: PackageManifest, behaviorSource: string):
     if (!decl.interactive) diagnostics.push({ kind: 'package', message: 'useParam: requires interactive: true' })
     else if (typeof decl.useParam !== 'string' || params[decl.useParam]?.type !== 'boolean')
       diagnostics.push({ kind: 'package', message: `useParam: must name a boolean param (got ${JSON.stringify(decl.useParam)})` })
-    else if (!reportsParam(behaviorSource, decl.useParam))
+    else if (!reports(decl.useParam))
       diagnostics.push({
         kind: 'package',
         message: `useParam: names "${decl.useParam}" as the hand state, so step() must also call ctx.report('${decl.useParam}', <the state the device is in>)`,
@@ -156,30 +164,33 @@ export function validatePart(manifest: PackageManifest, behaviorSource: string):
   if (decl.useLinks !== undefined) {
     const links = decl.useLinks
     const before = diagnostics.length
-    if (!decl.interactive) diagnostics.push({ kind: 'package', message: 'useLinks: requires interactive: true' })
-    else if (links === null || typeof links !== 'object' || Array.isArray(links) || Object.keys(links).length === 0)
-      diagnostics.push({ kind: 'package', message: 'useLinks: must map one or more link names to a boolean param or true' })
+    // an empty map declares no hand devices, the same as leaving the key out
+    if (links === null || typeof links !== 'object' || Array.isArray(links))
+      diagnostics.push({ kind: 'package', message: 'useLinks: must map link names to a boolean param or true' })
+    else if (Object.keys(links).length === 0) {
+      // nothing to bake
+    } else if (!decl.interactive) diagnostics.push({ kind: 'package', message: 'useLinks: requires interactive: true' })
     else {
       for (const [link, state] of Object.entries(links)) {
         if (!linkNames.has(link)) diagnostics.push({ kind: 'rig', message: `useLinks: "${link}" is not a rig link, so no press reaches it` })
         if (state === true) continue
         if (typeof state !== 'string' || params[state]?.type !== 'boolean')
           diagnostics.push({ kind: 'package', message: `useLinks.${link}: must name a boolean param or be true (got ${JSON.stringify(state)})` })
-        else if (!reportsParam(behaviorSource, state))
+        else if (!reports(state))
           diagnostics.push({ kind: 'package', message: `useLinks.${link}: names "${state}" as the hand state, so step() must also call ctx.report('${state}', <the state the device is in>)` })
       }
     }
-    if (diagnostics.length === before) pkg.useLinks = links
+    if (diagnostics.length === before && Object.keys(links).length > 0) pkg.useLinks = links
   }
   // `setpointFor` promises the Inspector that a tag replaces a param, and the readout it drives is only as
   // truthful as the value behind it. The tag read is a fallback that replays the comms convention from the
   // outside and can drift from what `step` actually computed (a runTag gating to 0, a `reverse` flip, a
   // ramp); `ctx.report` is the value straight from the expression the part acted on. So a part making the
-  // promise must also report, checked on the source (like checkDeterminism), since the one first tick above can't show it.
+  // promise must also report, seen on the first tick above or named in the source.
   for (const [key, spec] of Object.entries(params)) {
     const target = spec?.type === 'tag' ? spec.setpointFor : undefined
     if (typeof target !== 'string' || !target) continue
-    if (!reportsParam(behaviorSource, target)) {
+    if (!reports(target)) {
       diagnostics.push({
         kind: 'package',
         message: `params.${key}.setpointFor: declares it replaces "${target}", so step() must also call ctx.report('${target}', <effective value>)`,
@@ -365,11 +376,8 @@ export function validatePart(manifest: PackageManifest, behaviorSource: string):
 }
 
 /**
- * Does this behavior source report `param` through `ctx.report`? A source-level check, in the same spirit as
- * checkDeterminism: validation loads the script but never steps it, so there is no runtime answer to ask for.
- * Lenient about the receiver (`ctx.report` / a destructured `report`) and quote style, and it
- * only looks for a literal param name: a part that reports through a computed key can't be checked this way
- * and should name the param literally at least once (a `report('speed', v)` line the check can see).
+ * Does this behavior source name `param` in a `ctx.report` call? Lenient about the receiver (`ctx.report` / a
+ * destructured `report`) and quote style. It sees a literal name only; a computed one shows on the first tick.
  */
 function reportsParam(source: string, param: string): boolean {
   return new RegExp(String.raw`\breport\s*\(\s*['"\`]${param.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}['"\`]\s*,`).test(source)

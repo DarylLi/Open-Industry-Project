@@ -21,7 +21,9 @@
 //   4. host facts - a drawn part's host-fed params (src/core/parts/hostFacts.ts): one its own declarations say it
 //                  needs and it leaves out is a warning, since that fact then never reaches it.
 //   A rig's fixed solid standing up through a conveying deck, inside its lane, is a warning: cargo runs into it
-//   (src/core/rig/rigDecks.ts). A wall coming in from the deck's edge is read as a guide and passed.
+//   (src/core/rig/rigDecks.ts). Each fixed deck is judged in its own frame, level or pitched (a helix's slats). A wall
+//   coming in from the deck's edge is read as a guide and passed. A port no conveying link reaches, at any pose its
+//   joints can take, is a warning too.
 //   Decks that are not where the part's declared straight bed is are a warning with the offset that fixes it, and
 //   a rig that conveys with no bed declared says so in the readout: other conveyors snap to a bed, never to a deck.
 //   A category one or two letters off a standard one, or off one an earlier folder in the run names, is a warning
@@ -30,8 +32,9 @@
 // Checks 3 and 4 and the warnings are src/core/parts/partAdvice.ts, which the app's agent tools read too: a new
 // check goes there.
 //
-// A rig with a fixed conveying deck is then tried alone (src/editor/project/partTrial.ts): a case and a pallet are
-// set on the deck and the part runs for five seconds. What they did is printed as `trial` lines and carried as
+// A conveying rig is then tried alone (src/editor/project/partTrial.ts): a case and a pallet are set down at its
+// infeed and the part runs until the load leaves by an outfeed, or its decks' length at 0.25 m/s (5 to 40 s). What
+// they did is printed as `trial` lines and carried as
 // notes of kind `trial`. They are facts, never problems. `--no-trial` skips it. `--load 0.16x0.22x0.12` tries a box
 // of that size (m) in their place: the product the part is made for, when the case does not fit its lane.
 //
