@@ -207,6 +207,12 @@ const { chromium } = await import('playwright')
 const errors = []
 const benign = (s) => /GLTFLoader: Couldn't load texture|Download the React DevTools|\[vite\]/.test(s)
 const written = []
+// the files this run writes over: a second run into the same folder replaces the first one's pictures
+const replaced = new Set()
+const replacing = (file) => {
+  if (existsSync(file)) replaced.add(file)
+  return file
+}
 const notes = []
 const moments = [] // what each timed picture shows: the condition it answers and the --tags values there
 let failed = false
@@ -357,7 +363,7 @@ try {
       await aim(box, name)
       await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
       await page.waitForTimeout(150)
-      const file = join(outDir, `${name}${suffix}.png`)
+      const file = replacing(join(outDir, `${name}${suffix}.png`))
       await cleanShot(page, file)
       written.push(file)
     }
@@ -505,9 +511,9 @@ try {
     })
     if (clip && !failed) {
       const name = `${viewNames[0]}-t${clip.from}-${clip.to}`
-      const file = framesToMp4(clip.dir, clip.fps, join(outDir, `${name}.mp4`))
+      const file = framesToMp4(clip.dir, clip.fps, replacing(join(outDir, `${name}.mp4`)))
       written.push(file)
-      if (opt.beside !== null) written.push(besideMp4(resolve(opt.beside), file, join(outDir, `${basename(opt.beside, '.mp4')}-beside-${name}.mp4`)))
+      if (opt.beside !== null) written.push(besideMp4(resolve(opt.beside), file, replacing(join(outDir, `${basename(opt.beside, '.mp4')}-beside-${name}.mp4`))))
     }
   }
 } catch (e) {
@@ -532,7 +538,8 @@ if (reloaded) {
   process.exit(1)
 }
 
-for (const f of written) console.log(f)
+for (const f of written) console.log(replaced.has(f) ? `${f} (replaced the one there before)` : f)
+if (replaced.size) console.log(`  ${replaced.size} file(s) replaced an earlier run's; --out <dir> keeps each run's pictures apart`)
 if (written.some((f) => f.endsWith('.mp4'))) console.log('  (the clip is clean shots of the editor page, in a browser with no window, joined by ffmpeg: nothing else on this machine is recorded)')
 for (const m of moments) console.log(`  ${m}`)
 for (const n of notes) console.log(`  ! ${n}`)
