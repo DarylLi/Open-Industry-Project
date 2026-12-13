@@ -50,6 +50,7 @@ import { tmpdir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createServer } from './lib/cliVite.mjs'
+import { lockDownForParts } from './lib/cliLockdown.mjs'
 import { declareBuiltIns } from './lib/builtIns.mjs'
 import { readProjectFolder } from './lib/projectFolderFiles.mjs'
 import { pickFolderTests } from './lib/projectTests.mjs'
@@ -152,6 +153,7 @@ let sceneText, sceneParts, projectName, inputs = [], testDuration = null
     appType: 'custom',
     optimizeDeps: { noDiscovery: true },
   })
+  await lockDownForParts(vite)
   try {
     await declareBuiltIns(vite)
     const { folderFilesToProject } = await vite.ssrLoadModule('/src/core/project/projectFolder.ts')

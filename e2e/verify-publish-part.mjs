@@ -20,6 +20,7 @@ import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright'
 import { createServer as createVite } from '../scripts/lib/cliVite.mjs'
+import { lockDownForParts } from '../scripts/lib/cliLockdown.mjs'
 import { startServer } from './_server.mjs'
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -31,6 +32,7 @@ const check = (n, ok, info = '') => {
 
 // parts made from the drum's source: one under the signed-in account, one under another
 const vite = await createVite({ configFile: false, root: repo, logLevel: 'error', appType: 'custom', optimizeDeps: { noDiscovery: true } })
+await lockDownForParts(vite)
 const { buildPackage } = await vite.ssrLoadModule('/src/sim/buildPackage.ts')
 const { RIGHTS_LINE } = await vite.ssrLoadModule('/src/core/parts/partSubmission.ts')
 const source = (id, name) => {

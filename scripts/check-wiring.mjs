@@ -27,6 +27,7 @@ import { readFileSync, statSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createServer } from './lib/cliVite.mjs'
+import { lockDownForParts } from './lib/cliLockdown.mjs'
 import { declareBuiltIns } from './lib/builtIns.mjs'
 import { collectTests, listedTestPaths, readTestSpecs, testLabel } from './lib/projectTests.mjs'
 import { readProjectFolder } from './lib/projectFolderFiles.mjs'
@@ -56,6 +57,7 @@ const vite = await createServer({
   appType: 'custom',
   optimizeDeps: { noDiscovery: true },
 })
+await lockDownForParts(vite)
 
 try {
   // the app's built-in parts: a format-3 project names them by id and keeps no copy (scripts/lib/builtIns.mjs)

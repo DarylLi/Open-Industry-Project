@@ -16,6 +16,7 @@ import { readFileSync } from 'node:fs'
 import { dirname, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createServer } from './lib/cliVite.mjs'
+import { lockDownForParts } from './lib/cliLockdown.mjs'
 import { openProgramProject } from './lib/projectProgramEdit.mjs'
 import { splitEqualsArgs } from './lib/cliArgs.mjs'
 
@@ -52,6 +53,7 @@ const vite = await createServer({
   appType: 'custom',
   optimizeDeps: { noDiscovery: true },
 })
+await lockDownForParts(vite)
 
 let exit = 0
 try {

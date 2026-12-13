@@ -62,6 +62,7 @@ import { existsSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createServer } from './lib/cliVite.mjs'
+import { lockDownForParts } from './lib/cliLockdown.mjs'
 import { declareBuiltIns } from './lib/builtIns.mjs'
 import { readParamsFile } from './lib/paramsFile.mjs'
 import { bakeBundled, bakeFolder, freshParams, isFolder, loadProject, projectLibrary } from './lib/projectLibrary.mjs'
@@ -135,6 +136,7 @@ const vite = await createServer({
   appType: 'custom',
   optimizeDeps: { noDiscovery: true },
 })
+await lockDownForParts(vite)
 
 try {
   // 1. EVERYTHING checked before anything is written: every part resolved, every --params value fitted.

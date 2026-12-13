@@ -51,6 +51,7 @@
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createServer } from './lib/cliVite.mjs'
+import { lockDownForParts } from './lib/cliLockdown.mjs'
 import { declareBuiltIns } from './lib/builtIns.mjs'
 import { readParamsFile } from './lib/paramsFile.mjs'
 import { bakeBundled, bakeFolder, isFolder, loadProject, projectLibrary } from './lib/projectLibrary.mjs'
@@ -136,6 +137,7 @@ const vite = await createServer({
   appType: 'custom',
   optimizeDeps: { noDiscovery: true },
 })
+await lockDownForParts(vite)
 
 let code = 1
 try {

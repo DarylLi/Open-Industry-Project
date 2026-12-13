@@ -29,6 +29,7 @@ import { fileURLToPath } from 'node:url'
 import { createPrivateKey, sign } from 'node:crypto'
 import { chromium } from 'playwright'
 import { createServer as createVite } from '../scripts/lib/cliVite.mjs'
+import { lockDownForParts } from '../scripts/lib/cliLockdown.mjs'
 import { TEST_LIBRARY_KEY } from './_library-test-key.mjs'
 import { startServer } from './_server.mjs'
 
@@ -99,6 +100,7 @@ const vite = await createVite({
   appType: 'custom',
   optimizeDeps: { noDiscovery: true },
 })
+await lockDownForParts(vite)
 const { oippartBytesToFolder, partToOippartBytes } = await vite.ssrLoadModule('/src/core/parts/partArchive.ts')
 const { buildPackage } = await vite.ssrLoadModule('/src/sim/buildPackage.ts')
 const { partFingerprint } = await vite.ssrLoadModule('/src/core/parts/partOrigin.ts')

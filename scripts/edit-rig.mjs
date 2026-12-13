@@ -31,6 +31,7 @@ import { spawnSync } from 'node:child_process'
 import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createServer } from './lib/cliVite.mjs'
+import { lockDownForParts } from './lib/cliLockdown.mjs'
 import { DefaultsError, setParamDefaults } from './lib/paramDefaults.mjs'
 import { readParamsFile } from './lib/paramsFile.mjs'
 import { splitEqualsArgs } from './lib/cliArgs.mjs'
@@ -89,6 +90,7 @@ const vite = await createServer({
   appType: 'custom',
   optimizeDeps: { noDiscovery: true },
 })
+await lockDownForParts(vite)
 let exit = 0
 try {
   const { mergeRigEdits, mergeMaterialEdits, RigMergeError } = await vite.ssrLoadModule('/src/core/parts/rigMerge.ts')

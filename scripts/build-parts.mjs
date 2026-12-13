@@ -31,6 +31,7 @@ import { mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'n
 import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createServer } from './lib/cliVite.mjs'
+import { lockDownForParts } from './lib/cliLockdown.mjs'
 import { buildPart, hasPartSource, isExamplePart } from './lib/buildPart.mjs'
 import { splitEqualsArgs } from './lib/cliArgs.mjs'
 
@@ -84,6 +85,7 @@ const vite = await createServer({
   appType: 'custom',
   optimizeDeps: { noDiscovery: true },
 })
+await lockDownForParts(vite)
 const broken = []
 const stale = [] // { label, path }
 const edited = [] // { label, path }: changed after the sources, so a build would undo that change

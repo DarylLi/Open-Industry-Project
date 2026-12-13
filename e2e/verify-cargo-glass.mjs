@@ -20,6 +20,7 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import sharp from 'sharp'
 import { createServer as createVite } from '../scripts/lib/cliVite.mjs'
+import { lockDownForParts } from '../scripts/lib/cliLockdown.mjs'
 import { startServer } from './_server.mjs'
 import { cleanShot } from './_shot.mjs'
 
@@ -39,6 +40,7 @@ const builder = await createVite({
   appType: 'custom',
   optimizeDeps: { noDiscovery: true },
 })
+await lockDownForParts(builder)
 const { buildPackage } = await builder.ssrLoadModule('/src/sim/buildPackage.ts')
 const bottlePkg = buildPackage(
   {

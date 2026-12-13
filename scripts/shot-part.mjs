@@ -33,6 +33,7 @@ import { existsSync, mkdirSync, readFileSync, statSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createServer } from './lib/cliVite.mjs'
+import { lockDownForParts } from './lib/cliLockdown.mjs'
 import { splitEqualsArgs } from './lib/cliArgs.mjs'
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -144,6 +145,7 @@ let pkg, part, footprint, sceneVersion, standHeight = 0
     appType: 'custom',
     optimizeDeps: { noDiscovery: true },
   })
+  await lockDownForParts(vite)
   try {
     const { validatePart } = await vite.ssrLoadModule('/src/sim/validatePart.ts')
     const { registerPackage } = await vite.ssrLoadModule('/src/core/parts/partRegistry.ts')

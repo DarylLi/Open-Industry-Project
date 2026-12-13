@@ -36,6 +36,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createServer } from './lib/cliVite.mjs'
+import { lockDownForParts } from './lib/cliLockdown.mjs'
 import { declareBuiltIns } from './lib/builtIns.mjs'
 import { bakeFolder } from './lib/projectLibrary.mjs'
 import { splitEqualsArgs } from './lib/cliArgs.mjs'
@@ -85,6 +86,7 @@ const vite = await createServer({
   appType: 'custom',
   optimizeDeps: { noDiscovery: true },
 })
+await lockDownForParts(vite)
 
 let failed = 0
 try {
@@ -101,9 +103,6 @@ try {
   // a listed version records what it does alone, measured as the old-parts corpus measures (sim/partBehaviour.ts)
   let behaviourOf = null
   if (listed) {
-    // other people's code: it runs sandboxed, as in the app (core/realmLockdown.ts, docs/part-sandbox.md)
-    const { lockdownRealm } = await vite.ssrLoadModule('/src/core/realmLockdown.ts')
-    if (!lockdownRealm()) throw new Error('could not lock the realm down; refusing to run listed parts unsandboxed')
     const { runPartAlone } = await vite.ssrLoadModule('/src/sim/partBehaviour.ts')
     const initJolt = (await vite.ssrLoadModule('jolt-physics')).default
     const Jolt = await initJolt()

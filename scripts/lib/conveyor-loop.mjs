@@ -22,6 +22,7 @@
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createServer } from './cliVite.mjs'
+import { lockDownForParts } from './cliLockdown.mjs'
 import { HarnessError } from './harness.mjs'
 
 export { HarnessError }
@@ -117,6 +118,7 @@ END_IF;
  */
 export async function loadOurs(more = {}) {
   const vite = await createServer({ configFile: false, root: ROOT, logLevel: 'error', appType: 'custom', optimizeDeps: { noDiscovery: true } })
+  await lockDownForParts(vite)
   try {
     const m = (p) => vite.ssrLoadModule(p)
     const ours = {

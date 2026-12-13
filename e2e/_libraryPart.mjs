@@ -7,6 +7,7 @@ import { readFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createServer as createVite } from '../scripts/lib/cliVite.mjs'
+import { lockDownForParts } from '../scripts/lib/cliLockdown.mjs'
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 
@@ -19,6 +20,7 @@ export async function libraryPart(library, dir) {
     appType: 'custom',
     optimizeDeps: { noDiscovery: true },
   })
+  await lockDownForParts(vite)
   try {
     const { buildPackage } = await vite.ssrLoadModule('/src/sim/buildPackage.ts')
     const at = resolve(repo, 'libraries', library, dir)

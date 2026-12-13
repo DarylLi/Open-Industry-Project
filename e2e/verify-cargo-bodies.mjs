@@ -18,6 +18,7 @@ import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright'
 import { createServer as createVite } from '../scripts/lib/cliVite.mjs'
+import { lockDownForParts } from '../scripts/lib/cliLockdown.mjs'
 import { startServer } from './_server.mjs'
 import { cleanShot } from './_shot.mjs'
 
@@ -36,6 +37,7 @@ const vite = await createVite({
   appType: 'custom',
   optimizeDeps: { noDiscovery: true },
 })
+await lockDownForParts(vite)
 const { buildPackage } = await vite.ssrLoadModule('/src/sim/buildPackage.ts')
 const drumDir = resolve(repo, 'libraries/containers/drum')
 const drumPkg = buildPackage(JSON.parse(readFileSync(resolve(drumDir, 'manifest.json'), 'utf8')), readFileSync(resolve(drumDir, 'behavior.js'), 'utf8'))

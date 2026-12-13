@@ -45,6 +45,7 @@ import { existsSync, readFileSync, statSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createServer } from './lib/cliVite.mjs'
+import { lockDownForParts } from './lib/cliLockdown.mjs'
 import { buildPart, hasPartSource } from './lib/buildPart.mjs'
 import { declareBuiltIns } from './lib/builtIns.mjs'
 import { checkManifestSchema } from './lib/manifestSchema.mjs'
@@ -85,6 +86,7 @@ const vite = await createServer({
   appType: 'custom',
   optimizeDeps: { noDiscovery: true },
 })
+await lockDownForParts(vite)
 
 const reports = []
 try {
