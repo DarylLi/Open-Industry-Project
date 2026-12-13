@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { MouseEvent as ReactMouseEvent, ReactElement } from 'react'
 import { setIntervalOnScreen } from '../../dialogHost'
 import type { TagValue } from '../../../plc'
@@ -11,6 +11,7 @@ import type { EditorState, EditorStore } from '../../store/store'
 import { declaredTypeSets, formatPlcValue, typeOfKey, type DeclaredTypes } from '../../program/plcValueText'
 import { devicesWiredTo, usePlcForces } from '../../program/plcForces'
 import { addWatchNames, onWatchListChange, parseWatchNames, readWatchList, resolveWatch, saveWatchList, tabWatchListKey, type WatchRow } from '../../program/plcWatchList'
+import { completeSegment, suggestWatchNames, typedSegment, watchNameIndex, type WatchNameIndex } from '../../program/watchSuggest'
 import { TrashIcon } from '../toolbarIcons'
 import { ContextMenu, type MenuItem } from '../inspector/menu'
 import { canEditDisplay, displayedValues, displayListFull, setDisplayed } from '../../program/displayValues'
@@ -74,8 +75,10 @@ const M = defineMessages('plcWatch', {
   displayHintOff: "Take this value off the project's displays",
   displayFull: 'A display lists at most {count} values. Take one off to add another.',
   addLabel: 'Variables to watch',
-  addPlaceholder: 'Name, or several separated by commas',
+  addPlaceholder: 'Name, or several separated by commas. Tab completes',
   add: 'Add',
+  moreNames: { one: '{n} more, keep typing', other: '{n} more, keep typing' },
+  noNames: 'No variable fits. Enter adds it as typed.',
   clear: 'Clear',
   clearTitle: 'Remove every variable from the watch list',
 })
@@ -85,8 +88,11 @@ const M = defineMessages('plcWatch', {
 const POLL_MS = 125
 /** How long a value that just changed stays marked. */
 const FLASH_MS = 700
-/** Most names the add box suggests: the whole image of a large program is thousands of values. */
-const MAX_SUGGESTIONS = 2000
+/** Most names the add box's list shows; the rest are counted under it, and another letter narrows them. */
+const SUGGEST_LIMIT = 12
+/** The add box list's tallest (its CSS max-height, `.tag-suggest`), and the gap it keeps from the window's edges. */
+const LIST_MAX_HEIGHT = 300
+const EDGE = 8
 /** Parts listed in a row's Wired to before the rest are counted. */
 const MAX_PARTS = 3
 /** How long the declared types wait after an edit before they are read again: they take a parse. */
@@ -351,23 +357,22 @@ export function WatchPanel({ store, state, controller }: WatchPanelProps): React
     })
   }
 
-  const [adding, setAdding] = useState('')
-  const [suggestions, setSuggestions] = useState<readonly string[]>([])
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set())
   const [error, setError] = useState<string | null>(null)
   const rows: WatchRow[] = names.map((n) => (image ? resolveWatch(n, image) : { name: n, key: null, value: undefined, members: [], more: 0 }))
   const now = performance.now()
   const flashing = (key: string | null): boolean => key !== null && now - (changedAt.current.get(key) ?? -Infinity) < FLASH_MS
-  const add = (text: string): void => {
+  /** adds the names in `text`; false when it holds none */
+  const add = (text: string): boolean => {
     const parsed = parseWatchNames(text)
-    if (parsed.length === 0) return
+    if (parsed.length === 0) return false
     setList(addWatchNames(names, parsed))
-    setAdding('')
+    return true
   }
-  const fillSuggestions = (): void => {
+  // what the add box suggests: the running table's values and the program's declared names, read when the box opens
+  const nameIndex = (): WatchNameIndex => {
     const img = controller?.plcWatch
-    const keys = img ? watchKeysOf(img) : listTagNames(state.stProgram)
-    setSuggestions(keys.length > MAX_SUGGESTIONS ? keys.slice(0, MAX_SUGGESTIONS) : keys)
+    return watchNameIndex(img ? watchKeysOf(img) : [], listTagNames(state.stProgram), [...wired.keys()])
   }
   const toggleExpanded = (name: string): void => {
     const k = name.toUpperCase()
@@ -537,39 +542,169 @@ export function WatchPanel({ store, state, controller }: WatchPanelProps): React
           </tbody>
         </table>
       </div>
-      <div className="plc-watch-add">
-        <input
-          className="ld-vars-field"
-          data-testid="plc-watch-add-name"
-          aria-label={t(M.addLabel)}
-          placeholder={t(M.addPlaceholder)}
-          spellCheck={false}
-          list="plc-watch-suggestions"
-          value={adding}
-          onFocus={fillSuggestions}
-          onChange={(e) => setAdding(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') {
-              e.preventDefault()
-              add(adding)
-            }
-          }}
-        />
-        <datalist id="plc-watch-suggestions">
-          {suggestions.map((s) => (
-            <option key={s} value={s} />
-          ))}
-        </datalist>
-        <button type="button" className="plc-watch-btn" data-testid="plc-watch-add" disabled={adding.trim() === ''} onClick={() => add(adding)}>
-          {t(M.add)}
-        </button>
-      </div>
+      <WatchAddBox watched={names} types={types} live={live} program={state.stProgram} index={nameIndex} onAdd={add} />
       {rowMenu && <ContextMenu x={rowMenu.x} y={rowMenu.y} items={rowMenu.items} onClose={() => setRowMenu(null)} />}
       {error && (
         <div className="ld-vars-error plc-watch-error" role="alert" data-testid="plc-watch-error">
           ⚠ {error}
         </div>
       )}
+    </div>
+  )
+}
+
+interface WatchAddBoxProps {
+  /** the names already watched, which the list leaves out */
+  watched: readonly string[]
+  types: DeclaredTypes
+  live: boolean
+  program: string
+  /** the names to suggest, read when the box opens and again when the run or the program changes while it is open */
+  index: () => WatchNameIndex
+  /** adds the names in the text; false when it holds none */
+  onAdd: (text: string) => boolean
+}
+
+/**
+ * The box that adds variables by name. It takes several names at once, so its list completes the one being typed,
+ * after the last comma or space. Tab takes the highlighted name (the first when none is) and keeps the box, so a
+ * structure's members can be completed next. Enter adds what the box says, with the highlighted name in place of the
+ * one being typed. The list is the app's own rather than a <datalist>, which matches the whole text (so a second name
+ * after a comma got no suggestions) and cannot show a type.
+ */
+function WatchAddBox({ watched, types, live, program, index, onAdd }: WatchAddBoxProps): ReactElement {
+  const [text, setText] = useState('')
+  const [open, setOpen] = useState(false)
+  const [active, setActive] = useState(-1)
+  const [names, setNames] = useState<WatchNameIndex | null>(null)
+  const input = useRef<HTMLInputElement>(null)
+  const listRef = useRef<HTMLDivElement>(null)
+  const indexRef = useRef(index)
+  indexRef.current = index
+  // a run that starts or stops, or a program edit, while the box is open changes what there is to name
+  useEffect(() => {
+    if (open) setNames(indexRef.current())
+  }, [open, live, program])
+
+  const query = typedSegment(text).query
+  const { shown, more } = useMemo(() => {
+    if (!names) return { shown: [] as string[], more: 0 }
+    const skip = new Set(watched.map((n) => n.toUpperCase()))
+    for (const n of parseWatchNames(typedSegment(text).head)) skip.add(n.toUpperCase())
+    return suggestWatchNames(names, query, skip, SUGGEST_LIMIT)
+  }, [names, text, query, watched])
+  const showList = open && names !== null && (shown.length > 0 || query.trim() !== '')
+
+  const [at, setAt] = useState<{ left: number; top?: number; bottom?: number; width: number; maxHeight: number } | null>(null)
+  // fixed to the window, so the dock's own scrolling cannot clip it; the box sits at the dock's foot, so it opens
+  // upward unless there is more room below
+  useLayoutEffect(() => {
+    if (!showList) return
+    const win = input.current?.ownerDocument.defaultView ?? window
+    const place = (): void => {
+      const r = input.current?.getBoundingClientRect()
+      if (!r) return
+      const width = Math.max(r.width, 240)
+      const left = Math.max(EDGE, Math.min(r.left, win.innerWidth - width - EDGE))
+      const below = win.innerHeight - r.bottom - 2 - EDGE
+      const above = r.top - 2 - EDGE
+      setAt(
+        above >= LIST_MAX_HEIGHT || above >= below
+          ? { left, width, bottom: win.innerHeight - r.top + 2, maxHeight: Math.min(LIST_MAX_HEIGHT, above) }
+          : { left, width, top: r.bottom + 2, maxHeight: Math.min(LIST_MAX_HEIGHT, below) },
+      )
+    }
+    place()
+    win.addEventListener('resize', place)
+    return () => win.removeEventListener('resize', place)
+  }, [showList])
+  useEffect(() => {
+    listRef.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' })
+  }, [active])
+
+  const edit = (next: string): void => {
+    setText(next)
+    setActive(-1)
+    setOpen(true)
+  }
+  const submit = (full: string): void => {
+    if (onAdd(full)) edit('')
+  }
+
+  return (
+    <div className="plc-watch-add">
+      <input
+        ref={input}
+        className="ld-vars-field"
+        data-testid="plc-watch-add-name"
+        aria-label={t(M.addLabel)}
+        placeholder={t(M.addPlaceholder)}
+        spellCheck={false}
+        autoComplete="off"
+        role="combobox"
+        aria-expanded={showList}
+        aria-autocomplete="list"
+        value={text}
+        onFocus={() => setOpen(true)}
+        onClick={() => setOpen(true)}
+        onBlur={() => {
+          setOpen(false)
+          setActive(-1)
+        }}
+        onChange={(e) => edit(e.target.value)}
+        onKeyDown={(e) => {
+          if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && showList && shown.length > 0) {
+            e.preventDefault()
+            const n = shown.length
+            setActive((i) => (e.key === 'ArrowDown' ? (i + 1) % n : (i <= 0 ? n : i) - 1))
+          } else if (e.key === 'Tab' && !e.shiftKey && showList && shown.length > 0 && query.trim() !== '') {
+            e.preventDefault()
+            edit(completeSegment(text, shown[Math.max(active, 0)]!))
+          } else if (e.key === 'Enter') {
+            e.preventDefault()
+            submit(showList && active >= 0 && shown[active] ? completeSegment(text, shown[active]) : text)
+          } else if (e.key === 'Escape' && showList) {
+            e.preventDefault()
+            e.stopPropagation()
+            setOpen(false)
+            setActive(-1)
+          }
+        }}
+      />
+      {showList && at && (
+        <div
+          ref={listRef}
+          className="tag-suggest"
+          role="listbox"
+          data-testid="plc-watch-suggest"
+          style={{ left: at.left, top: at.top, bottom: at.bottom, minWidth: at.width, maxHeight: at.maxHeight }}
+          // keep the box focused: a press on the list must not blur it before the click picks
+          onMouseDown={(e) => e.preventDefault()}
+        >
+          {shown.map((name, i) => {
+            const type = typeOfKey(types, name)
+            return (
+              <div
+                key={name}
+                role="option"
+                aria-selected={i === active}
+                className={`tag-suggest-row${i === active ? ' active' : ''}`}
+                data-testid="plc-watch-suggest-item"
+                onMouseEnter={() => setActive(i)}
+                onClick={() => submit(completeSegment(text, name))}
+              >
+                <span className="tag-suggest-name">{name}</span>
+                {type && <span className="tag-suggest-detail">{type}</span>}
+              </div>
+            )
+          })}
+          {more > 0 && <div className="tag-suggest-note">{t(M.moreNames, { count: more, n: more.toLocaleString() })}</div>}
+          {shown.length === 0 && <div className="tag-suggest-note">{t(M.noNames)}</div>}
+        </div>
+      )}
+      <button type="button" className="plc-watch-btn" data-testid="plc-watch-add" disabled={text.trim() === ''} onClick={() => submit(text)}>
+        {t(M.add)}
+      </button>
     </div>
   )
 }
