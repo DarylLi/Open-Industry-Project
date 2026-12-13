@@ -1476,6 +1476,7 @@ export class SimWorld implements SimCore<BoxFrame> {
   private buildRigBodies(geo: Extract<PartPackage['geometry'], { kind: 'rig' }>, pos: [number, number, number], rotationY: number, scale = 1, params: RigParams = {}, paramSpecs?: PartPackage['params'], inclineRad = 0, openings?: GuardOpenings, extents?: GuardExtents, guardRun?: GuardRun, rootQuat?: Quat): RigBody[] {
     const sink: RigBodySink = {
       kinematicBoxQuat: (hx, hy, hz, p, q, friction) => this.bodies.addKinematicBoxQuat(hx, hy, hz, p, q, friction),
+      kinematicCylinderQuat: (r, hh, p, q, friction) => this.bodies.addKinematicCylinderQuat(r, hh, p, q, friction),
       staticBox: (hx, hy, hz, x, y, z, rotY, friction) => this.bodies.addStaticBox(hx, hy, hz, x, y, z, rotY, friction),
       staticBoxQuat: (hx, hy, hz, p, q, friction) => this.bodies.addStaticBoxQuat(hx, hy, hz, p[0], p[1], p[2], { x: q[0], y: q[1], z: q[2], w: q[3] }, friction),
       registerConveyor: (body, entries) => this.bodies.registerConveyorBody(body, entries),

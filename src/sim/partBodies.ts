@@ -5,7 +5,7 @@
 import type Jolt from 'jolt-physics'
 import type { ConveyorEntry, ConveyorSubShape } from '../core/geometry/collisionShapes'
 import type { Quat, Vec3 } from '../core/rig/rigPose'
-import { compoundConveyorShape, createKinematicBoxQuat, createStaticBody, createStaticBoxQuat, destroyBody, makeBoxShape, makeHull } from './bodyFactory'
+import { compoundConveyorShape, createKinematicBoxQuat, createKinematicCylinderQuat, createStaticBody, createStaticBoxQuat, destroyBody, makeBoxShape, makeHull } from './bodyFactory'
 import type { FacetAxes } from './conveyorContacts'
 import type { ConveyorFacets } from './conveyorFacets'
 import { bodyKey } from './worldTypes'
@@ -113,6 +113,12 @@ export class PartBodies {
   // arbitrarily rotated, not just yawed. Driven each step by the behavior's joint output via MoveKinematic.
   addKinematicBoxQuat(hx: number, hy: number, hz: number, pos: Vec3, quat: Quat, friction: number): Jolt.Body {
     const body = createKinematicBoxQuat(this.J, this.bodyInterface, hx, hy, hz, pos, quat, friction)
+    this.file(body)
+    return body
+  }
+
+  addKinematicCylinderQuat(radius: number, halfHeight: number, pos: Vec3, quat: Quat, friction: number): Jolt.Body {
+    const body = createKinematicCylinderQuat(this.J, this.bodyInterface, radius, halfHeight, pos, quat, friction)
     this.file(body)
     return body
   }

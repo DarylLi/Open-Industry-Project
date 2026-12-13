@@ -22,6 +22,7 @@ import type { BehaviorRecord, RigBody } from './worldTypes'
  *  part being built */
 export interface RigBodySink {
   kinematicBoxQuat(hx: number, hy: number, hz: number, pos: Vec3, quat: Quat, friction: number): Jolt.Body
+  kinematicCylinderQuat(radius: number, halfHeight: number, pos: Vec3, quat: Quat, friction: number): Jolt.Body
   staticBox(hx: number, hy: number, hz: number, x: number, y: number, z: number, rotationY: number, friction: number): Jolt.Body
   staticBoxQuat(hx: number, hy: number, hz: number, pos: Vec3, quat: Quat, friction: number): Jolt.Body
   registerConveyor(body: Jolt.Body, entries: ConveyorEntry[]): void
@@ -176,7 +177,10 @@ export function buildRigBodies(sink: RigBodySink, geo: Extract<PartPackage['geom
     }
     // a guard is friction 0 (same as the function-belt guards in
     // addScriptedBeltGuards): cargo squared against it by skew/merges must slide along, not wedge-stop.
-    const body = sink.kinematicBoxQuat(he[0], he[1], he[2], world.pos, world.quat, link.sideGuard ? 0 : friction)
+    const body =
+      link.shape.kind === 'cylinder'
+        ? sink.kinematicCylinderQuat(he[0], he[1], world.pos, world.quat, friction)
+        : sink.kinematicBoxQuat(he[0], he[1], he[2], world.pos, world.quat, link.sideGuard ? 0 : friction)
     // a conveying rig's frame rail (top at/under the deck plane): admit it to the conveyor ghost gates
     // with an empty entry list (plain collision, no surface velocity), so cargo sliding sideways off the
     // bed (a diverter kick onto a perpendicular takeaway) can't snag/pop on the rail's flush top edge.

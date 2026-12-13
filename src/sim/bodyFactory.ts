@@ -277,9 +277,20 @@ export function createStaticBoxQuat(
 // Kinematic box on the moving layer (rig link colliders), with a full orientation - rig links can be
 // arbitrarily rotated, not just yawed. Driven each step by the behavior's joint output via MoveKinematic.
 export function createKinematicBoxQuat(J: JoltModule, bodyInterface: Jolt.BodyInterface, hx: number, hy: number, hz: number, pos: Vec3, quat: Quat, friction: number): Jolt.Body {
+  return createKinematicShapeQuat(J, bodyInterface, makeBoxShape(J, hx, hy, hz), pos, quat, friction)
+}
+
+/** A kinematic cylinder, round about its local +Y like a rig `cylinder` link. A box in its place reaches its corners
+ *  out to radius·√2 once it turns: a turntable's deck swept through the frames of the conveyors butted to its rim. */
+export function createKinematicCylinderQuat(J: JoltModule, bodyInterface: Jolt.BodyInterface, radius: number, halfHeight: number, pos: Vec3, quat: Quat, friction: number): Jolt.Body {
+  const shape = new J.CylinderShape(halfHeight, radius, Math.min(0.02, 0.4 * Math.min(radius, halfHeight)))
+  return createKinematicShapeQuat(J, bodyInterface, shape, pos, quat, friction)
+}
+
+function createKinematicShapeQuat(J: JoltModule, bodyInterface: Jolt.BodyInterface, shape: Jolt.Shape, pos: Vec3, quat: Quat, friction: number): Jolt.Body {
   const p = new J.RVec3(pos[0], pos[1], pos[2])
   const r = new J.Quat(quat[0], quat[1], quat[2], quat[3])
-  const bcs = new J.BodyCreationSettings(makeBoxShape(J, hx, hy, hz), p, r, J.EMotionType_Kinematic, LAYER_MOVING)
+  const bcs = new J.BodyCreationSettings(shape, p, r, J.EMotionType_Kinematic, LAYER_MOVING)
   J.destroy(p)
   J.destroy(r)
   bcs.mFriction = friction
