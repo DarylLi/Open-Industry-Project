@@ -577,12 +577,16 @@ export class RenderView implements IRenderView, IRenderViewTestSurface {
       (object, x, z) => this.pilotSurfaceVelocity(object, x, z),
     )
 
+    // The backdrop goes ahead of partsGroup. Bundles execute at the end of the pass in scene-child order, so a
+    // backdrop mounted after it would draw its floor and walls over the parts' depthWrite-off translucent cues
+    // (the spawner's fill). The cue then showed only on the frames a structural change renders unbundled, a
+    // flicker (mountOpaqueBundleGroupBefore has the same rule for the instance pool, which mounts between the two).
     this.scene.add(
+      this.backdropGroup,
       this.partsGroup,
       this.livePartsGroup,
       this.flowArrowBank.group,
       sensorBeamGroup,
-      this.backdropGroup,
       this.boxes.group,
       this.boxes.glass,
       this.boxes.dressing.group,
