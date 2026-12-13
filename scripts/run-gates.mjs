@@ -293,6 +293,10 @@ const GATES = [
     why: "the backdrop building (shown when the scene has no building) draws from a render bundle: none of its meshes reach the direct draw path, where they cost ~41 draws a frame in the main pass plus the key shadow, which redraws every running frame. Parity against ?nobundle idle, after a camera move, and after undo hides it and redo shows it again. With the group made plain again the bundled count reads 41 and the gate fails",
   },
   {
+    script: 'verify-pool-repeat-edit.mjs',
+    why: "separate edits of the same part (arrow-key nudges, Inspector commits, undo then redo) keep the instance pool's scoped row rewrite, and only a stream of moves (one a frame) ejects the part. The moved-stream detector counted consecutive syncs only, so two nudges seconds apart were a stream and cost two full pool rebuilds, about 200 ms an edit at 800 parts. Checks 5 nudges with no ejection, no re-bake and coherent rows, then that a per-frame stream still ejects and re-pools. Checked to bite: with no time limit on a stream, nudges 2-5 each re-bake twice",
+  },
+  {
     script: 'verify-beam-probe-hold.mjs',
     why: "while the sim runs, a sensor whose matrices, params and worker hits have not changed is not probed again (beamProbeHold.ts; the probes were 1 ms a frame at 400 sensors). The demo runs for 15 s while the sensorBeams audit re-probes every held sensor whose hits the last pass saw, and its beam must not change; sensors must be held and beams must change as cargo passes, so neither half is vacuous. Checked to bite: a hold that ignores the hits fails 71 of 150 samples",
   },

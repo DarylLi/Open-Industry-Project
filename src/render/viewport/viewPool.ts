@@ -25,12 +25,14 @@ export class ViewPoolState {
   // ejection for the rest of the drag (poolExempt includes them; cleared when the drag ends)
   readonly poolWTStructural = new Set<string>()
   // Moved-without-a-drag follower (Inspector scrub, a collab peer's streamed drag). A part whose
-  // pose changes in two consecutive syncScenes is a stream; eject it so further steps don't
-  // re-bake the pool. Keys of poolMovedAt are the ejected ids (value = performance.now() of the
-  // last observed move). recentMoveSerial is the two-consecutive-syncs detector, so a one-shot
-  // move (undo, a single position commit) gets a single re-bake and is never ejected.
+  // pose changes in two consecutive syncScenes, the second within POOL_STREAM_GAP_MS of the first,
+  // is a stream; eject it so further steps don't re-bake the pool. Keys of poolMovedAt are the
+  // ejected ids (value = performance.now() of the last observed move). recentMove is the detector:
+  // the sync serial and time of each part's last move. A one-shot move (undo, a single position
+  // commit, the next edit of the same part seconds later) keeps the scoped row rewrite and is never
+  // ejected.
   readonly poolMovedAt = new Map<string, number>()
-  readonly recentMoveSerial = new Map<string, number>()
+  readonly recentMove = new Map<string, { serial: number; at: number }>()
   // the exempt-set key of the last poolRebuild - the selection-path gate (see poolRebuild)
   poolExemptKey: string | null = null
   /** the structure + repaint epoch at the last pool bake (poolRebuildOnStructureSettled) */
@@ -69,6 +71,14 @@ export function poseChanged(a: PartInstance, b: PartInstance): boolean {
     (a.rotationZ ?? 0) !== (b.rotationZ ?? 0)
   )
 }
+
+/**
+ * The longest gap between two moves of a part that still makes them one stream. A scrub or a peer's
+ * drag moves a part every frame or few. Separate edits of the same part (arrow-key nudges, Inspector
+ * commits, undo then redo) are further apart, and taken as a stream each cost two full pool
+ * rebuilds: about 200 ms an edit on the 800-part reference line.
+ */
+export const POOL_STREAM_GAP_MS = 250
 
 /** poolMovedAt quiet period: once a moved-without-drag part has held still this long, one rebuild
  *  re-pools it. Long enough to bridge scrub pauses, short enough that draws recover promptly. */
@@ -197,7 +207,7 @@ export function setPoolDragEject(view: PoolHost, ids: readonly string[] | null, 
     // quiet-period expiry can't schedule a competing rebuild mid-drag
     for (const id of next) {
       view.pool.poolMovedAt.delete(id)
-      view.pool.recentMoveSerial.delete(id)
+      view.pool.recentMove.delete(id)
     }
   }
   const ejectGrew = nextEject !== null && (prevEject === null || [...nextEject].some((id) => !prevEject.has(id)))

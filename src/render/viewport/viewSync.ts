@@ -19,7 +19,7 @@ import type { Entry } from './viewTypes'
 import type { RenderView } from './view'
 import { wantsSwapCompile, REVEAL_BUDGET_POINTS, revealCostOf } from './viewWarmFlags'
 import { partKindKey } from './viewWarm'
-import { poseChanged } from './viewPool'
+import { POOL_STREAM_GAP_MS, poseChanged } from './viewPool'
 
 /** what the scene diff reaches on the view */
 export type SyncHost = Pick<
@@ -161,9 +161,10 @@ export function syncScene(view: SyncHost, scene: SceneJSON, opts?: { load?: bool
       delta.record(part.id, entry.part, part)
       if (entry.part.parent !== part.parent) structureChanged = true // reparent shifts subtree membership
       // moved-without-a-drag stream detection (poolMovedAt): a pose change in two consecutive
-      // syncs is a stream (Inspector scrub, a collab peer's drag) - eject the part from the
-      // instance pool so each further step stops re-baking it. A one-shot move (undo, a single
-      // committed edit) never trips this and keeps its single re-bake. Parts under our own
+      // syncs, close together in time, is a stream (Inspector scrub, a collab peer's drag) - eject
+      // the part from the instance pool so each further step stops re-baking it. A one-shot move
+      // (undo, a single committed edit, the next edit of the same part) never trips this and keeps
+      // its scoped row rewrite. Parts under our own
       // pointer drag are the drag seam's business (poolDragEject / poolWriteThrough) and skipped.
       if (
         view.instancePool &&
@@ -171,8 +172,13 @@ export function syncScene(view: SyncHost, scene: SceneJSON, opts?: { load?: bool
         !pool.poolWriteThrough?.has(part.id) &&
         poseChanged(entry.part, part)
       ) {
-        if (pool.recentMoveSerial.get(part.id) === view.syncSerial - 1) pool.poolMovedAt.set(part.id, performance.now())
-        pool.recentMoveSerial.set(part.id, view.syncSerial)
+        const now = performance.now()
+        const last = pool.recentMove.get(part.id)
+        if (last && last.serial === view.syncSerial - 1 && now - last.at <= POOL_STREAM_GAP_MS) pool.poolMovedAt.set(part.id, now)
+        if (last) {
+          last.serial = view.syncSerial
+          last.at = now
+        } else pool.recentMove.set(part.id, { serial: view.syncSerial, at: now })
       }
       // Write-through fallback: a structural change during a pure-move drag can't ride the
       // fast paths, so the affected part is ejected from both merge seams (pool + bundle) for
@@ -325,8 +331,8 @@ export function syncScene(view: SyncHost, scene: SceneJSON, opts?: { load?: bool
   // moved-stream bookkeeping: forget one-shot movers (no move for two syncs) and departed parts.
   // poolMovedAt (the actually-ejected set) expires on wall-clock quiet in tick() instead, so a
   // stream that stalls across syncs (a scrub pause) doesn't re-pool mid-interaction.
-  for (const [id, serial] of pool.recentMoveSerial) {
-    if (serial < view.syncSerial - 1 || !seen.has(id)) pool.recentMoveSerial.delete(id)
+  for (const [id, { serial }] of pool.recentMove) {
+    if (serial < view.syncSerial - 1 || !seen.has(id)) pool.recentMove.delete(id)
   }
   for (const id of pool.poolMovedAt.keys()) if (!seen.has(id)) pool.poolMovedAt.delete(id)
   if (structureChanged) {
