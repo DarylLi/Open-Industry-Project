@@ -190,9 +190,9 @@ describe('Blade Stop custom-part rig - procedural geometry at built-in parity', 
     const raisedY = rigWorldPoses(geo, { raise: params.raiseHeight - LOWERED_TOP }, undefined, 1, params).get('collider')!.pos[1]
     expect(raisedY + he[1]).toBeCloseTo(params.raiseHeight, 6)
     expect(raisedY - he[1]).toBeCloseTo(BLADE_BOTTOM, 6)
-    // base box: the built-in addStaticBox(0.08, 0.05, width/2, y −0.1)
+    // base box: 0.16 x 0.1 x width, its top at the housing's top (−0.12)
     expect(linkHalfExtents(base, params)).toEqual([0.08, 0.05, params.width / 2])
-    expect(rigWorldPoses(geo, {}, undefined, 1, params).get('baseCollider')!.pos[1]).toBeCloseTo(-0.1, 6)
+    expect(rigWorldPoses(geo, {}, undefined, 1, params).get('baseCollider')!.pos[1]).toBeCloseTo(-0.17, 6)
     expect(base.parent).toBeUndefined() // static: it never moves with the joint
   })
 

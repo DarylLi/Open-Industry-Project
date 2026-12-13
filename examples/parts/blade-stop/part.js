@@ -94,7 +94,9 @@ definePart({
           shape: { kind: 'box', size: [BLADE_THICKNESS, p.raiseHeight - BLADE_BOTTOM, p.width] },
           offset: [0, BLADE_BOTTOM / 2 + LOWERED_TOP - p.raiseHeight / 2, 0],
         },
-        { name: 'baseCollider', hidden: true, shape: { kind: 'box', size: [0.16, 0.1, p.width] }, offset: [0, -0.1, 0] },
+        // the housing, its top at the drawn housing's (HOUSING_TOP). At −0.05 it stood 70 mm proud of it, up in the
+        // band a chain transfer's lanes rest in, in the next roller gap.
+        { name: 'baseCollider', hidden: true, shape: { kind: 'box', size: [0.16, 0.1, p.width] }, offset: [0, r8(HOUSING_TOP - 0.05), 0] },
       ],
       // travel = raiseHeight − restTop, restTop = airPressureHeight + HOUSING_TOP; the max covers the deepest
       // mount (airPressureHeight 0) raising to the raiseHeight cap

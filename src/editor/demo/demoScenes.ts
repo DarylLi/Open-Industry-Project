@@ -2464,10 +2464,15 @@ export function createPlcDemoScene(): SceneJSON {
   // The end stop: a bar on the deck's east edge, low enough to pass under the first course (0.13 m against a pallet's
   // 0.135), that the chains square the pallet against - so the load is built where the arm's poses were solved for,
   // not wherever the chains happened to stop. Its face is PALLET_STOP_FACE_X. 0.8 m long, short of the pallet's
-  // 1.02 m face, so the eye below can see the pallet past the bar's end instead of through it.
+  // 1.02 m face, so the eye below can see the pallet past the bar's end instead of through it. It stands on brackets
+  // PALLET_STOP_GAP over the rollers, clear of the transfer's chains when they rise (PALLET_XFER_RISE above the deck):
+  // standing on the deck, the bar had the raised chains 65 mm up inside it. A pallet's 0.135 m face still meets it, up
+  // or down.
   const PALLET_STOP_LEN = 0.8
-  const palletStop = placeSdk('oip.shape', [PALLET_STOP_FACE_X + 0.02, PALLET_DECK_H, C.palletZ], 0, 'Pallet stop', {
-    shape: 'box', length: 0.04, width: PALLET_STOP_LEN, height: 0.13, color: '#f2bd0f',
+  const PALLET_STOP_TOP = 0.13
+  const PALLET_STOP_GAP = PALLET_XFER_RISE + 0.005
+  const palletStop = placeSdk('oip.shape', [PALLET_STOP_FACE_X + 0.02, PALLET_DECK_H + PALLET_STOP_GAP, C.palletZ], 0, 'Pallet stop', {
+    shape: 'box', length: 0.04, width: PALLET_STOP_LEN, height: PALLET_STOP_TOP - PALLET_STOP_GAP, color: '#f2bd0f',
   })
   // ...and the eye that says a pallet is there, looking -x at the pallet's east face from a post clear of the deck,
   // in the strip between the stop's end and the pallet's corner, so its beam never crosses the bar. Its beam runs
