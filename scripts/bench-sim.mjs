@@ -3,8 +3,7 @@
 //
 //   npm run bench-sim -- <project.oip | project-folder> [--label <name>] [--seconds 60] [--warm 10] [--reps 3] [--hz <rate>] [--scan-ms <ms>] [--engine typed|walker] [--jolt wasm|compat|mt] [--json]
 //
-// Runs scripts/bench-sim/scene.bench-sim.test.ts under vitest, LOCKED DOWN like the sim worker (a plain node process
-// can't be: vite's own loader writes to intrinsics lockdown freezes). Each run appends a line to
+// Runs scripts/bench-sim/scene.bench-sim.test.ts under vitest, LOCKED DOWN like the sim worker. Each run appends a line to
 // .bench-sim/results.jsonl (gitignored), so "before" and "after" sit side by side. The fingerprint - every box pose,
 // the completions and every PLC value at the end - must match across a change that is meant to preserve behaviour.
 // --hz / --scan-ms are what-ifs: they override the scene's step rate and every task's interval, so a fingerprint taken
