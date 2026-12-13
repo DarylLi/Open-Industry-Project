@@ -15,3 +15,13 @@
  */
 export const SIM_SPEEDS = [0.5, 1, 2, 4, 8] as const
 export type SimSpeed = (typeof SIM_SPEEDS)[number]
+
+/**
+ * The rung one step up (+1) or down (-1) from `current`, held at the ends: null at the top going up or at the
+ * bottom going down, so a held key stops there and does not wrap. A speed between rungs (a live-link client may
+ * set one) steps to the next rung in that direction.
+ */
+export function steppedSpeed(current: number, dir: 1 | -1): SimSpeed | null {
+  if (dir > 0) return SIM_SPEEDS.find((v) => v > current) ?? null
+  return [...SIM_SPEEDS].reverse().find((v) => v < current) ?? null
+}

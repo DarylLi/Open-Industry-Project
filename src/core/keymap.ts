@@ -172,6 +172,11 @@ export const KEY_BINDINGS = [
   { id: 'sim.stop', mode: 'editor', group: 'Simulation', label: 'Stop', keys: ['shift+Space'], hint: 'Shift+F5 in the desktop app' },
   // Shift+Period types '>', which reads as "next". Auto-repeat steps again, so holding it plays the run slowly.
   { id: 'sim.step', mode: 'editor', group: 'Simulation', label: 'Step one physics step', keys: ['shift+Period'], hint: 'while paused; F7 in the desktop app' },
+  // A pair that steps the speed ladder (editor/simSpeeds.ts), so the keys stay two however many rungs it has.
+  // They stop at the ends: a held key that wrapped from the top rung to the bottom would surprise. Physical, like
+  // Space, so the keys sit in the same place on layouts that print other characters there.
+  { id: 'sim.faster', mode: 'editor', group: 'Simulation', label: 'Faster', keys: ['BracketRight'], hint: 'one speed up, to 8×' },
+  { id: 'sim.slower', mode: 'editor', group: 'Simulation', label: 'Slower', keys: ['BracketLeft'], hint: 'one speed down, to 0.5×' },
 
   // --- help ----------------------------------------------------------------
   { id: 'ui.shortcuts', mode: 'editor', group: 'Help', label: 'Keyboard shortcuts', keys: ['shift+Slash'] },
@@ -280,7 +285,7 @@ export function keyGroupLabel(group: string): string {
  *  fallback. Anything absent falls back to the lower-cased token, which is already correct for
  *  the named keys (Escape/Delete/PageDown/ArrowUp/F11…). Numpad* has no entry: with
  *  NumLock off those report 'Clear', which is exactly why they are matched physically. */
-const CODE_TO_KEY: Record<string, string> = { Space: ' ', Period: '.', Comma: ',', Slash: '/', Minus: '-', Equal: '=', Backquote: '`' }
+const CODE_TO_KEY: Record<string, string> = { Space: ' ', Period: '.', Comma: ',', Slash: '/', Minus: '-', Equal: '=', Backquote: '`', BracketLeft: '[', BracketRight: ']' }
 for (let i = 0; i < 26; i += 1) CODE_TO_KEY[`Key${String.fromCharCode(65 + i)}`] = String.fromCharCode(97 + i)
 for (let i = 0; i <= 9; i += 1) CODE_TO_KEY[`Digit${i}`] = String(i)
 
@@ -546,6 +551,8 @@ const TOKEN_LABEL: Record<string, string> = {
   Slash: '/',
   Minus: '-',
   Equal: '=',
+  BracketLeft: '[',
+  BracketRight: ']',
   Escape: 'Esc',
   Delete: 'Del',
   PageDown: 'Page Down',

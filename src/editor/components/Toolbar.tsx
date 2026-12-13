@@ -62,6 +62,7 @@ const M = defineMessages('toolbar', {
   speedShortTitle:
     "Simulation Speed: {requested}× requested, ~{actual}× actual. This machine can't step the world any faster, so the sim advances slower than {requested}× real time (its own timing stays exact).",
   speedTitle: 'Simulation Speed: click to cycle 0.5×, 1×, 2×, 4×, 8× (Shift+click to step back)',
+  speedKeys: '{faster} goes faster and {slower} slower.',
   speedPlcClockTitle:
     'Simulation Speed: {speed}×. The external PLC runs in real time, so away from 1× its timers and reaction times no longer match the simulation and the line can behave differently. Click to cycle (Shift+click to step back)',
   speedShortAria: 'Simulation is advancing at about {rate} times real time. Why?',
@@ -162,6 +163,17 @@ function withCommandKey(label: string, id: string): string {
   const cmd = getCommand(id)
   const chord = cmd ? commandChord(cmd) : ''
   return chord ? t(M.withChord, { label, chord }) : label
+}
+
+/** the speed button's tooltip, with the faster and slower keys as the keymap binds them now */
+function speedTitleWithKeys(): string {
+  const chordOf = (id: string) => {
+    const cmd = getCommand(id)
+    return cmd ? commandChord(cmd) : ''
+  }
+  const faster = chordOf('sim.faster')
+  const slower = chordOf('sim.slower')
+  return faster && slower ? `${t(M.speedTitle)} ${t(M.speedKeys, { faster, slower })}` : t(M.speedTitle)
 }
 
 const GITHUB_URL = 'https://github.com/Open-Industry-Project/Open-Industry-Project'
@@ -336,7 +348,7 @@ export function Toolbar({ store, state, controller }: ToolbarProps) {
     ? t(M.speedPlcClockTitle, { speed: state.timeScale })
     : speedShort
       ? t(M.speedShortTitle, { requested: state.timeScale, actual: state.speedActual ?? 0 })
-      : t(M.speedTitle)
+      : speedTitleWithKeys()
 
   // A shortfall that clears unmounts the badge; reopening later should start closed rather than
   // restoring a panel the user dismissed by the machine catching up.

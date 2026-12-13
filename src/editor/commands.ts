@@ -146,7 +146,7 @@ export interface Command {
 }
 
 import { DOCK_PANEL_TITLES, type DockPanelId } from './dockLayout'
-import { SIM_SPEEDS, type SimSpeed } from './simSpeeds'
+import { SIM_SPEEDS, steppedSpeed, type SimSpeed } from './simSpeeds'
 export { SIM_SPEEDS, type SimSpeed }
 
 /** 0.5 -> 'sim.speed0_5' - a dot would read as a group separator in the id namespace. */
@@ -1006,8 +1006,32 @@ const COMMAND_DEFS: readonly Command[] = [
     enabled: () => isRoomOwner() && getCollabSnapshot().spotlight,
     run: () => setSpotlight(false),
   },
-  // One per rung rather than one "cycle" command: see SIM_SPEEDS. No chords - the ladder is five
-  // deep and the toolbar button already owns the quick walk through it (click / Shift+click).
+  // The keys step the ladder one rung and stop at its ends (keymap sim.faster / sim.slower), so there are two
+  // keys however many rungs there are. Greyed at the end they cannot pass, so a held key stops there.
+  {
+    id: 'sim.faster',
+    label: 'Faster',
+    group: 'Simulation',
+    keys: 'sim.faster',
+    enabled: (ctx) => !!ctx.controller && steppedSpeed(ctx.state.timeScale, 1) !== null,
+    run: ({ controller, state }) => {
+      const v = steppedSpeed(state.timeScale, 1)
+      if (v !== null) controller?.setTimeScale(v)
+    },
+  },
+  {
+    id: 'sim.slower',
+    label: 'Slower',
+    group: 'Simulation',
+    keys: 'sim.slower',
+    enabled: (ctx) => !!ctx.controller && steppedSpeed(ctx.state.timeScale, -1) !== null,
+    run: ({ controller, state }) => {
+      const v = steppedSpeed(state.timeScale, -1)
+      if (v !== null) controller?.setTimeScale(v)
+    },
+  },
+  // One per rung as well, for the menu and the palette: see SIM_SPEEDS. They carry no chords, since the pair
+  // above reaches every rung.
   ...SIM_SPEEDS.map(
     (v): Command => ({
       id: speedCommandId(v),
@@ -1353,6 +1377,8 @@ const KEY_LABELS: Record<string, string> = {
   Comma: ',',
   Minus: '-',
   Equal: '=',
+  BracketLeft: '[',
+  BracketRight: ']',
 }
 
 /**
@@ -1481,7 +1507,10 @@ export const DESKTOP_MENU: readonly MenuSection[] = [
       // Listed, not cycled: a menu that changes a setting without showing which one is current is a
       // menu you have to click and then go look at the toolbar to read. The rungs carry their own
       // values, and the current one a radio mark (menuChecked).
-      { submenu: 'speed', items: SIM_SPEEDS.map((v) => ({ command: speedCommandId(v) })) },
+      {
+        submenu: 'speed',
+        items: [{ command: 'sim.faster' }, { command: 'sim.slower' }, { separator: true }, ...SIM_SPEEDS.map((v) => ({ command: speedCommandId(v) }))],
+      },
     ],
   },
   {

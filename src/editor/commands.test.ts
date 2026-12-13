@@ -219,8 +219,8 @@ describe('desktop menu', () => {
   it('keeps the speeds and the axis views one level down, each set under a heading', () => {
     const subs = modelItems().filter((i) => i.type === 'submenu')
     expect(subs.map((s) => s.label)).toEqual(['Speed', 'Camera View'])
-    // five axis views: no bottom view, since the camera stays above the floor
-    expect(subs.map((s) => s.items?.length)).toEqual([SIM_SPEEDS.length, 5])
+    // Faster, Slower and a separator above the speeds; five axis views: no bottom view, since the camera stays above the floor
+    expect(subs.map((s) => s.items?.length)).toEqual([SIM_SPEEDS.length + 3, 5])
   })
 
   it('reports enablement for every command it shows', () => {
