@@ -129,10 +129,12 @@ describe('the origin-convention claim', () => {
 })
 
 describe('the honesty claims still hold', () => {
-  it('there is still no geometry check anywhere to point at', () => {
-    // If a check-layout seam is added, this fails. The guide must then name it, because "nothing checks
-    // geometry" would be stale.
-    expect(guideFor(['oip.roller-conveyor'])).toContain('seating check')
+  it('names the layout check and says it checks geometry only in part', () => {
+    // The guide points at check-layout and says what it does not catch, so an agent does not take a clean check
+    // for a correct layout.
+    const md = guideFor(['oip.roller-conveyor'])
+    expect(md).toContain('**Geometry is checked only in part.**')
+    expect(md).toMatch(/`npm run check-layout`|`get_problems`/)
   })
 
   it('every first-party package the guide can describe renders without throwing', () => {
