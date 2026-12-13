@@ -293,6 +293,10 @@ const GATES = [
     why: "the backdrop building (shown when the scene has no building) draws from a render bundle: none of its meshes reach the direct draw path, where they cost ~41 draws a frame in the main pass plus the key shadow, which redraws every running frame. Parity against ?nobundle idle, after a camera move, and after undo hides it and redo shows it again. With the group made plain again the bundled count reads 41 and the gate fails",
   },
   {
+    script: 'verify-beam-probe-hold.mjs',
+    why: "while the sim runs, a sensor whose matrices, params and worker hits have not changed is not probed again (beamProbeHold.ts; the probes were 1 ms a frame at 400 sensors). The demo runs for 15 s while the sensorBeams audit re-probes every held sensor whose hits the last pass saw, and its beam must not change; sensors must be held and beams must change as cargo passes, so neither half is vacuous. Checked to bite: a hold that ignores the hits fails 71 of 150 samples",
+  },
+  {
     script: 'verify-bundle-camera-integrity.mjs',
     why: "a replayed render bundle must never render from a LIGHT camera. three's camera family are process-wide singleton uniform nodes fed from nodeFrame.camera, and _renderScene restores renderId but NOT the camera across a nested render (ShadowNode's shadow-map pass) - so the singletons come back holding the light camera and the shared-group upload ships it into every baked draw. The gate forces that nested render to fire INSIDE the bundle walk (three separate guards normally suppress it) and checks the cameraViewMatrix node after each view-camera bundle replays. When the scene's own draw order puts the shadow node in the camera-owner group, the gate moves it to a later group, so the repair pass is tested whatever three's render-list sort does. Checked to bite: with the repair disabled every check reads DIRTY",
   },

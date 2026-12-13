@@ -6,6 +6,7 @@ import { visualStructureEpoch } from '../parts/structureRev'
 import { sensorBeamGroup } from '../sensorBeamOverlay'
 import type { Entry, PartTick, PartViewTick, PartProbeTick } from './viewTypes'
 import type { RenderView } from './view'
+import type { BeamProbeRef } from './beamProbeHold'
 
 /**
  * Tick-callback registries (refreshTickRegistries), held by the view as `view.registries`: the entries
@@ -16,7 +17,7 @@ import type { RenderView } from './view'
 export class ViewRegistries {
   readonly tickRefs: Array<{ entry: Entry; tick: PartTick }> = []
   readonly viewTickRefs: Array<{ entry: Entry; viewTick: PartViewTick }> = []
-  readonly probeTickRefs: Array<{ entry: Entry; probeTick: PartProbeTick }> = []
+  readonly probeTickRefs: Array<BeamProbeRef & { probeTick: PartProbeTick }> = []
   /** the camera links' groups (userData.cameras), for the live link's camera feeds (cameraFeeds.ts) */
   readonly cameraRefs: Array<{ entry: Entry; group: Object3D }> = []
   registriesStructureRev = -1

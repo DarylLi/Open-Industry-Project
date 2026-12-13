@@ -154,6 +154,7 @@ export function syncMatrixFreeze(view: MatrixHost, entry: Entry): void {
     takeMovedNodes(obj) // the whole subtree is baked: nothing is waiting
     entry.bakedPoseRev = (obj.userData.poseRev as number | undefined) ?? 0
     entry.bakedStructRev = (obj.userData.structureVersion as number | undefined) ?? 0
+    entry.bakeCount++
   } else if (!obj.matrixAutoUpdate) {
     obj.traverse((o) => {
       o.matrixAutoUpdate = true
@@ -187,6 +188,7 @@ export function ensureFreshPose(view: MatrixHost, entry: Entry): void {
   const scoped = whole ? null : movedNodes
   entry.bakedPoseRev = rev
   entry.bakedStructRev = struct
+  entry.bakeCount++
   if (scoped) {
     // Only these subtrees moved: a jointed machine's frame, guards and bed keep their baked matrices and their
     // recorded draws are left alone. Each node's parent chain did not move, or is in the list and bakes its

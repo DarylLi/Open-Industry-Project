@@ -94,6 +94,9 @@ export interface Entry {
    * subtree so stragglers join the freeze instead of dangling live and never updating.
    */
   bakedStructRev: number
+  /** how many times this part's frozen matrices have been baked (syncMatrixFreeze, ensureFreshPose): a frozen part
+   *  whose count holds still has not moved. A live part (matrixAutoUpdate) does not count. */
+  bakeCount: number
 }
 
 // the per-frame callback signatures part visuals publish on their root's userData

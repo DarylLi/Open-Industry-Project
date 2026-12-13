@@ -124,7 +124,7 @@ export function syncScene(view: SyncHost, scene: SceneJSON, opts?: { load?: bool
       const visual = createPartVisual(part)
       clearWarmOnlyVisual(visual.object) // adopted into the scene: its structure moves the epoch again
       view.partContainer(part).add(visual.object)
-      entry = { part, visual, resolvedSig: rSig, flowSig: '', bbox: new Box3(), boundsDirty: true, proxy: null, bakedPoseRev: 0, bakedStructRev: 0 }
+      entry = { part, visual, resolvedSig: rSig, flowSig: '', bbox: new Box3(), boundsDirty: true, proxy: null, bakedPoseRev: 0, bakedStructRev: 0, bakeCount: 0 }
       view.entries.set(part.id, entry)
       if (rSig) visual.update(part, ctx)
       if (view.selection.has(part.id)) visual.setSelected(true)

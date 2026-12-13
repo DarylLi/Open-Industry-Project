@@ -118,6 +118,7 @@ import * as viewOutline from './viewOutline'
 import { findLinkGroup, linkOwnMeshes, ViewOutlineState } from './viewOutline'
 import * as viewRegistries from './viewRegistries'
 import { ViewRegistries } from './viewRegistries'
+import { beamProbeAuditable, beamProbeHeld, holdBeamProbe, releaseBeamProbe } from './beamProbeHold'
 import * as viewPicking from './viewPicking'
 import { ViewPickScratch } from './viewPicking'
 import * as viewPilot from './viewPilot'
@@ -1172,12 +1173,26 @@ export class RenderView implements IRenderView, IRenderViewTestSurface {
     return consumers
   }
 
-  /** Re-probe every sensor beam now and report whether any beam moved: a beam that changes here was stale on screen. */
+  /**
+   * Re-probe the sensor beams now and report whether any beam moved: a beam that changes here was stale on screen.
+   * Stopped, every sensor is re-probed. Running, the sensors a probe may be skipped for (beamProbeHold.ts) are, when
+   * the last running pass saw the worker's hits they have now. Hits that arrived after it are the next frame's to
+   * draw.
+   */
   private auditSensorBeams(): { ok: boolean; reason: string } {
-    // running: beams follow the sim's frames; dirty: a probe is already scheduled for the next frame
-    if (this.running || this.beamProbeDirty || this.beamCargoDirty || this.beamSensorsDirty.size > 0) return { ok: true, reason: '' }
+    // dirty: a probe is already scheduled for the next frame; running without a frame: no hits to draw yet
+    if (this.beamProbeDirty || this.beamCargoDirty || this.beamSensorsDirty.size > 0) return { ok: true, reason: '' }
+    const live = this.running && this.simHasFrame
+    if (this.running && !live) return { ok: true, reason: '' }
     const before = sensorBeamDebug().beams
-    this.runBeamProbes()
+    if (live) {
+      for (const ref of this.registries.probeTickRefs) {
+        const hits = this.lastBeamHits?.[ref.entry.part.id]
+        if (!beamProbeAuditable(ref, hits)) continue
+        releaseBeamProbe(ref)
+        this.probeSensor(ref, false)
+      }
+    } else this.runBeamProbes()
     const after = sensorBeamDebug().beams
     const near = (a: readonly number[], b: readonly number[]): boolean => a.every((v, i) => Math.abs(v - b[i]!) < 1e-4)
     for (let i = 0; i < Math.max(before.length, after.length); i++) {
@@ -1224,7 +1239,11 @@ export class RenderView implements IRenderView, IRenderViewTestSurface {
 
   private probeSensor(ref: ViewRegistries['probeTickRefs'][number], record: boolean): void {
     const id = ref.entry.part.id
-    this.ensureFreshPose(ref.entry)
+    this.ensureFreshPose(ref.entry) // a re-bake counts, so it comes before the held test
+    // running: a sensor whose matrices, params and hits are as its last probe read them draws the same beam
+    const hits = record ? undefined : this.lastBeamHits?.[id]
+    if (record) releaseBeamProbe(ref)
+    else if (beamProbeHeld(ref, hits)) return
     this.probePartId = id // routes this part's frame.beamHits in probeBeam
     let casts: number[] | null = null
     if (record) {
@@ -1237,6 +1256,7 @@ export class RenderView implements IRenderView, IRenderViewTestSurface {
     } finally {
       this.probeCasts = null
     }
+    if (!record) holdBeamProbe(ref, hits)
   }
 
   clearBoxes(): void {
