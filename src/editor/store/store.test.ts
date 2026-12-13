@@ -760,6 +760,22 @@ describe('EditorStore placed boxes mid-run', () => {
     expect(saved('bx_1')).toBeNull()
   })
 
+  it('renaming a part mid-run is an edit that leaves the run going and the run-owned pose unsaved', () => {
+    const store = new EditorStore()
+    store.loadScene(scene(part('rc_1'), cargo('bx_1', 1)))
+    store.setRunning(true)
+    store.commit('Move part', posed(store.getState().scene, 'bx_1', [5, 1, 0]))
+    store.rename('bx_1', 'Tote')
+    store.rename('rc_1', 'Infeed')
+    expect(store.getState().running).toBe(true)
+    expect(store.canUndo).toBe(true)
+    expect(saved('bx_1')).toMatchObject({ name: 'Tote', position: [1, 1, 0] })
+    expect(saved('rc_1')).toMatchObject({ name: 'Infeed' })
+    store.setRunning(false)
+    expect(at(store, 'bx_1')).toMatchObject({ name: 'Tote', position: [1, 1, 0] })
+    expect(at(store, 'rc_1').name).toBe('Infeed')
+  })
+
   it('a box moved on its own in the same drag as a conveyor still goes back at Stop', () => {
     const store = new EditorStore()
     store.loadScene(scene(part('rc_1'), cargo('bx_1', 1)))

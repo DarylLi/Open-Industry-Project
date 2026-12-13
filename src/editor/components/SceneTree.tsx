@@ -178,7 +178,6 @@ interface TreeRowProps {
   dropPos: DropPos | null
   collapsed: boolean
   canReorder: boolean
-  running: boolean
   /** a tag of the part is forced while the program runs (EditorController.forcePlcValue) */
   forced?: boolean
   /** the controller its PLC tags are on, when the row names one (program/controllerBadges.ts) */
@@ -289,7 +288,7 @@ function nodeBadges(part: PartInstance, link: RigLink): { tags: string; why: str
 }
 
 const TreeRow = memo(function TreeRow(props: TreeRowProps) {
-  const { kind, rowId, label, depth, icon, typeLabel, rowTitle, hasChildren, grouped, hasScript, isOpenScene, selected, renaming, renameText, hidden, rowHidden, locked, canHide, canLock, dropPos, collapsed, canReorder, running } = props
+  const { kind, rowId, label, depth, icon, typeLabel, rowTitle, hasChildren, grouped, hasScript, isOpenScene, selected, renaming, renameText, hidden, rowHidden, locked, canHide, canLock, dropPos, collapsed, canReorder } = props
   const isPart = kind === 'part'
   const desc: RowDesc = isPart ? { kind: 'part', id: rowId } : { kind: 'rigLink', id: rowId, partId: props.partId!, linkName: props.linkName! }
   const drop = dropPos ? ` drop-${dropPos}` : ''
@@ -305,7 +304,7 @@ const TreeRow = memo(function TreeRow(props: TreeRowProps) {
       onPointerEnter={isPart ? (e) => props.onRowPointerEnter(rowId, e.buttons) : undefined}
       onContextMenu={(e) => props.onRowContextMenu(e, desc)}
       onDoubleClick={() => {
-        if (running || renaming) return
+        if (renaming) return
         props.onBeginRename(desc)
       }}
       onDragStart={isPart ? (e) => props.onDragStart(e, rowId) : undefined}
@@ -664,8 +663,8 @@ export function SceneTree({ store, state, controller }: SceneTreeProps) {
 
   const beginRename = useCallback(
     (id: string) => {
-      const { running, partsById: byId } = live.current
-      if (running) return
+      // a part's name is a label the run never reads, so it can be renamed while the line runs
+      const byId = live.current.partsById
       const part = byId.get(id)
       if (!part) return
       // F2 on a part picked in the viewport can land under a collapsed ancestor: open the path so the
@@ -732,6 +731,7 @@ export function SceneTree({ store, state, controller }: SceneTreeProps) {
 
   // Author-mode rig-node rename (double-click a link row). Seeds the buffer with the current name; commit
   // cascades through the package via the controller (renames the link + its parent/aim/joint references).
+  // It edits the part definition the run is using, so it waits for Stop.
   const beginRenameRig = useCallback((partId: string, linkName: string) => {
     if (live.current.running) return
     setRigText(linkName)
@@ -875,7 +875,7 @@ export function SceneTree({ store, state, controller }: SceneTreeProps) {
   // the rename shortcut (edit.rename, F2 by default) renames the single selected part
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (resolveKeyAction(e, 'editor') !== 'edit.rename' || state.running || state.selectedIds.length !== 1) return
+      if (resolveKeyAction(e, 'editor') !== 'edit.rename' || state.selectedIds.length !== 1) return
       // a code editor or the ladder find bar keeps F2 even on one of its buttons: opening a part rename there
       // took the keyboard out of the panel
       if (keyBelongsToTarget(e)) return
@@ -884,7 +884,7 @@ export function SceneTree({ store, state, controller }: SceneTreeProps) {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [state.running, state.selectedIds, beginRename])
+  }, [state.selectedIds, beginRename])
 
   // while the context menu is open, Esc closes it without also clearing the
   // selection - capture phase wins over the controller's window keydown
@@ -1090,7 +1090,6 @@ export function SceneTree({ store, state, controller }: SceneTreeProps) {
                 dropPos={null}
                 collapsed={false}
                 canReorder={false}
-                running={state.running}
                 onRowClick={onRowClickDesc}
                 onRowContextMenu={onRowContextMenuDesc}
                 onBeginRename={onBeginRenameDesc}
@@ -1156,7 +1155,6 @@ export function SceneTree({ store, state, controller }: SceneTreeProps) {
                 dropPos={dropAt?.id === part.id ? dropAt.pos : null}
                 collapsed={!open}
                 canReorder={canReorder}
-                running={state.running}
                 forced={forcedParts.has(part.id)}
                 controllerBadge={badgeOf.get(part.id)}
                 onRowClick={onRowClickDesc}

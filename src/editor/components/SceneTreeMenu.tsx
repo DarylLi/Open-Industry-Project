@@ -125,7 +125,7 @@ export function SceneTreeMenu({ menu, state, store, controller, onClose, beginRe
         {menuNode.caps.rename && (
           <button
             className="context-item"
-            disabled={state.running || (menuIsPart && selCount !== 1)}
+            disabled={menuIsPart ? selCount !== 1 : state.running}
             onClick={run(() => (menuRig ? beginRenameRig(menuRig.partId, menuRig.link.name) : beginRename(state.selectedIds[0]!)))}
           >
             {t(M.rename)}<span className="context-shortcut">{bindingLabel('edit.rename')}</span>
