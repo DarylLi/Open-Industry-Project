@@ -65,6 +65,7 @@ import { ConveyorFacets } from './conveyorFacets'
 import { newSleepState, noteCall, stillWaiting, waitCheck, waits } from './partSleep'
 import { advanceTravel, newTravelCount, writeTravel } from './travelCount'
 import { driveDeckEntries } from './deckDrive'
+import { DrivenContacts } from './drivenContacts'
 import { SimFlowFacts } from './flowFacts'
 import { buildFrame } from './frameBuild'
 import { LAYER_ASSEMBLY, LAYER_HELD_PIECE, LAYER_MOVING, LAYER_NON_MOVING, NUM_BROAD_PHASE_LAYERS, NUM_OBJECT_LAYERS } from './layers'
@@ -192,6 +193,8 @@ export class SimWorld implements SimCore<BoxFrame> {
   private readonly flow: CargoFlow
   /** what physically happened to the cargo, collected after every step (sim/flowFacts.ts); null when turned off */
   private readonly flowFacts: SimFlowFacts | null
+  /** the overlaps of what the sim moves directly, for the flow facts; null when they are turned off */
+  private readonly driven: DrivenContacts | null
   /** the kinematic capsule that lets the pilot's body shove cargo (pilotCapsule.ts) */
   private readonly pilot: PilotCapsule
   /** the step counter (stepCount), shared with the cargo registry's step-keyed caches */
@@ -327,11 +330,14 @@ export class SimWorld implements SimCore<BoxFrame> {
     this.flow = new CargoFlow(this.cargo, boxes, this.holds, this.sensors, this.rigDriver.rigs, this.partGroups, this.cargo.dressings, this.clock, this.hz)
     this.rigDriver.gripTargets = (picked) => this.flow.gripTargets(picked)
     const contactSources = () => ({ system: this.system, boxes: this.boxes, groups: this.bodies.groups, ground: this.bodies.ground })
+    this.driven = opts.flowFacts === false ? null : new DrivenContacts(this.J, contactSources, this.rigDriver.moved, this.holds, boxes)
+    const driven = this.driven
     this.flowFacts =
       opts.flowFacts === false
         ? null
         : new SimFlowFacts(scene.parts, this.cargo, boxes, this.holds, this.sensors, this.bus, this.clock, this.hz,
-            (box, conveyor) => stallContacts(this.J, contactSources(), box, conveyor), (spawned) => spawnOverlaps(this.J, contactSources(), spawned))
+            (box, conveyor) => stallContacts(this.J, contactSources(), box, conveyor), (spawned) => spawnOverlaps(this.J, contactSources(), spawned),
+            driven ? () => driven.hits() : undefined)
     this.boxes = boxes
     this.units = this.cargo.units
     this.dressings = this.cargo.dressings
@@ -347,6 +353,7 @@ export class SimWorld implements SimCore<BoxFrame> {
     // the tracker finds conveyors through the registry, which in a fresh worker is empty until the line above: read
     // the parts again now, or the first run's facts name no conveyor at all (a drop reads as "over no conveyor")
     this.flowFacts?.tracker.setParts(scene.parts)
+    this.driven?.setParts(scene.parts)
 
     // a part whose build throws fails the whole world; free what was made here, since the worker that catches the
     // error outlives the run and never sees this object
@@ -1564,6 +1571,7 @@ export class SimWorld implements SimCore<BoxFrame> {
     else registerNewScenePackages(scene.packages)
     this.sceneParts = scene.parts
     this.flowFacts?.tracker.setParts(scene.parts)
+    this.driven?.setParts(scene.parts)
     const incoming = new Set(scene.parts.map((p) => p.id))
     const resolved = resolveScene(scene.parts, 'sim')
     let structural = false

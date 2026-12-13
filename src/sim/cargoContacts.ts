@@ -112,7 +112,7 @@ export interface ContactSources {
 
 /** What owns a body: a part (with its link when the part has several solids, and whether that link is a conveying
  *  deck), a cargo body, or the floor. */
-interface Owner {
+export interface Owner {
   name: string
   part?: string
   link?: string
@@ -122,7 +122,7 @@ interface Owner {
 
 /** every body's owner by its BodyID bits. Cargo is named by its frame id, as the snapshot rows are, even when an
  *  authored cargo part files its body; a joined unit load's pieces share one body, named by its first piece */
-function owners(src: ContactSources): Map<number, Owner> {
+export function owners(src: ContactSources): Map<number, Owner> {
   const owner = new Map<number, Owner>()
   for (const [partId, g] of src.groups) {
     for (const b of g.bodies) owner.set(b.GetID().GetIndexAndSequenceNumber(), { name: partId, part: partId })

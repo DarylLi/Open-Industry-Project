@@ -89,6 +89,8 @@ definePart({
           name: 'collider',
           parent: 'bladeRoot',
           hidden: true,
+          // it rises through the bed of the conveyor it is seated in
+          throughDeck: true,
           shape: { kind: 'box', size: [BLADE_THICKNESS, p.raiseHeight - BLADE_BOTTOM, p.width] },
           offset: [0, BLADE_BOTTOM / 2 + LOWERED_TOP - p.raiseHeight / 2, 0],
         },

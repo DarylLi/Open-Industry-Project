@@ -542,6 +542,7 @@ listed too, for the reader to weigh; a fact never fails a test and never changes
 | kind | when | names |
 |---|---|---|
 | `inside` | a part spawns a body that reaches more than 5 mm into a solid: a deck, a frame, the floor. The solver pushes it out or holds it there, so a spawner set too low shows here at the moment it spawned | the part that spawned it, and in `against` each solid with how far the body reached into it (`depth` is the deepest, m) |
+| `through` | something the sim moves directly reaches more than 5 mm into another part's solid, or the floor: a driven link of a machine (an arm, a pusher, a carrier), or a load a gripper holds. These bodies are posed, not pushed, so nothing stops them and the run shows no other sign. One record per pair, reported when it starts and again, same `id`, with its `duration` (`ongoing` when the run ended first); a pass of the same pair within 30 s of the last is counted in it (`count`), as a loop's carriers pass one chute after another. Only a body that moved on the step is asked, so a link parked inside a solid ends its record when it stops. A machine's own solids are not asked about, nor the holder's for a held load | the moving part, its `link` (or the held `cargo`), `against` the solid, `depth` the deepest it reached (m), and `seated` when one part is seated on the other (its `parent`) |
 | `dropped` | a box (not a pallet) that was clear of the floor for 0.2 s reaches it (bottom below 0.03 m) and is still there 0.25 s later. Not a box that starts on the floor, one a holder sets down, or one a sink on the floor takes as it lands | the conveyor it was last over (else the part that spawned it), and the height it fell from |
 | `lost` | a body is culled below the world (it fell off the edge of the ground) | the same |
 | `tipped` | a body's up axis passes 40 degrees from vertical; again only after it has righted itself (under 20) | the conveyor under it, the angle |
@@ -553,7 +554,8 @@ Each record is `{ id, kind, t, at: [x, y, z], cargo?, cargoPart?, part?, ...deta
 `src/core/flow/flowFacts.ts`, where every threshold is a named constant with its reason). The tracker is pure and
 deterministic: the same run gives the same facts. It runs after every physics step inside `SimWorld`
 (`src/sim/flowFacts.ts`), reading only what the step already computed (the batched pose snapshot, the beam hits the
-behaviors were handed, the live conveyor speeds), so it moves nothing: a run's bench-sim fingerprint is the same with
+behaviors were handed, the live conveyor speeds) and, for `through`, a query of the world as the step left it
+(`src/sim/drivenContacts.ts`), so it moves nothing: a run's bench-sim fingerprint is the same with
 it or without it (`new SimWorld(..., { flowFacts: false })` is the A/B lever). Memory is bounded: state per live
 body and per beam, and at most 2000 facts, with a count of any past that.
 

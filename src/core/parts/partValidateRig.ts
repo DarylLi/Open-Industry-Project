@@ -468,6 +468,8 @@ export function validateRig(g: { links?: unknown; joints?: unknown; posable?: un
     if (anchor !== undefined && anchor !== 'floor') add(`${at}.anchor`, "anchor must be 'floor'")
     const dropWhenMounted = (l as { dropWhenMounted?: unknown }).dropWhenMounted
     if (dropWhenMounted !== undefined && typeof dropWhenMounted !== 'boolean') add(`${at}.dropWhenMounted`, 'dropWhenMounted must be a boolean')
+    const throughDeck = (l as { throughDeck?: unknown }).throughDeck
+    if (throughDeck !== undefined && typeof throughDeck !== 'boolean') add(`${at}.throughDeck`, 'throughDeck must be a boolean')
     if ((l as { railing?: unknown }).railing !== undefined) add(`${at}.railing`, 'railing was renamed onEdge (package format 3)')
     if ((l as { stairFoot?: unknown }).stairFoot !== undefined) add(`${at}.stairFoot`, "stairFoot was renamed anchor: 'floor' (package format 3)")
     validateArray((l as { array?: unknown }).array, `${at}.array`, add, l as Record<string, unknown>)

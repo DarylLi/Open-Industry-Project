@@ -33,6 +33,7 @@
         "name": "collider",
         "parent": "bladeRoot",
         "hidden": true,
+        "throughDeck": true,
         "shape": {
           "kind": "box",
           "size": [

@@ -692,6 +692,7 @@ Every field is data the host reads; no field changes what another means.
 | `sideGuard: 'left' \| 'right'` | a side guard wall: a conveyor butting that side opens a gap in it, a flush side merge retracts it, it merges with a collinear neighbour's guard into one wall, and it is frictionless so cargo slides along it |
 | `sideRail: 'left' \| 'right'` | a below-deck side rail: retracts at a flush side merge, but a butting neighbour never opens it |
 | `bed: true` | part of the bed, so cargo sliding across it from the conveying surface (a diverter kick, a load leaving a turntable lane) does not snag on its edges |
+| `throughDeck: true` | a moving link that rises through another part's conveying deck, by design (a chain transfer's chains between a roller conveyor's rollers, a pop-up's wheels). The run's `through` fact leaves a conveying deck out for it, and only that: a neighbour's frame, guard or a fixture is still reported |
 
 | On a deck (the link half of [part-snap-cuts.md](part-snap-cuts.md)) | |
 |---|---|

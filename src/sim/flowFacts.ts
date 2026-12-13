@@ -4,7 +4,7 @@
 // behaviors, the speeds from the bus. So it cannot move a body, and a run's fingerprint is the same with it or
 // without it (bench-sim). SimWorld owns one; the worker ships what it collects on each posted frame (protocol.ts).
 import { FlowFactTracker } from '../core/flow/flowFacts'
-import type { FlowBeamReading, FlowBeamTarget, FlowContact, FlowFact, FlowOverlap } from '../core/flow/flowFacts'
+import type { FlowBeamReading, FlowBeamTarget, FlowContact, FlowFact, FlowOverlap, FlowThrough } from '../core/flow/flowFacts'
 import type { PartInstance } from '../core/types'
 import type { BehaviorBus } from './behaviorBus'
 import type { BodyHolds } from './bodyHolds'
@@ -48,6 +48,8 @@ export class SimFlowFacts {
     contacts?: (box: LiveBox, conveyor: string) => FlowContact[],
     /** the solids just-spawned bodies start inside (cargoContacts.ts spawnOverlaps) */
     private readonly overlaps?: (boxes: readonly LiveBox[]) => Map<LiveBox, FlowOverlap[]>,
+    /** what the bodies the sim moves directly reach into (drivenContacts.ts), asked after every step */
+    private readonly driven?: () => FlowThrough[],
   ) {
     this.tracker = new FlowFactTracker(parts)
     const holders = holds.holders
@@ -113,6 +115,7 @@ export class SimFlowFacts {
       ...(this.touching ? { touching: this.touching } : {}),
       ...(beamHits.size > 0 ? { beamHits, partTags, beamTarget: this.beamTarget, beamParts: changed } : {}),
     })
+    if (this.driven) this.tracker.through(this.clock.step / this.hz, this.driven())
   }
 
   /** a part spawned the cargo rows from `fromRow` on (CargoFlow.fulfillSpawns appends them) */

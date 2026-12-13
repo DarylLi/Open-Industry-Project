@@ -25,6 +25,8 @@ export class RigDriver {
   // (FK shared with the renderer via core/rig/rigPose) so the links push cargo where the visual shows them.
   // Read anywhere (the frame's film web, bodyStats); added to only through add().
   readonly rigs: RigInstance[] = []
+  /** the rigs the last drive() posed: their links may have moved on the step that followed (drivenContacts.ts) */
+  readonly moved: RigInstance[] = []
 
   /**
    * `dt` is the world's step (a kinematic move's dt); `boxes` + `cargo` are the live cargo a gripper searches;
@@ -54,6 +56,7 @@ export class RigDriver {
   // Drive each rig's link bodies to the FK pose for the latest joint commands (after tickBehaviors),
   // then resolve gripper commands so a closed gripper carries cargo. `perfParts` times each rig into rigMsByPart.
   drive(perfParts: boolean): void {
+    this.moved.length = 0
     if (this.rigs.length === 0) return
     const dt = this.dt
     const kinPos = this.kin.pos
@@ -163,6 +166,7 @@ export class RigDriver {
         this.bodyInterface.MoveKinematic(id, kinPos, kinQuat, dt)
       }
       this.handleGrips(rig, poses, linkIdx)
+      this.moved.push(rig)
       // a beam rides its link: re-aim this part's beams from the pose just applied (a static link re-aims to
       // where it already was, and an idle rig is skipped above, so at rest this does no work)
       const emitters = rec.partId ? this.sensors.beamsOf(rec.partId) : undefined

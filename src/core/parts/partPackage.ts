@@ -714,6 +714,11 @@ export interface RigLink {
    *  on its edge. A running face meeting cargo from the side needs a firm squeeze to grip it: a contact up to
    *  2 mm deep on a sideways face reads as a seam snag between butted conveyors and is ignored. */
   conveys?: boolean
+  /** This moving link rises or passes through another part's conveying deck, by design: a chain transfer's chains
+   *  between a roller conveyor's rollers, a pop-up's wheels, a blade stop's blade. The checks that report a driven link
+   *  inside another part's solid (the run's `through` flow fact) leave a conveying deck out for it. Only decks: the
+   *  same link in a neighbour's frame, guard or a fixture is still reported. */
+  throughDeck?: boolean
   /** Author-mode visibility: when true the link (and its subtree, via the render group) is hidden in the
    *  rendered part - the Scene-tree eye toggle. Render-only: the sim/collision body is still built, like a
    *  `frame`/`label` link is visual-only the other way round. A persisted authoring property (every instance

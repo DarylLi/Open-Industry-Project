@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { CARGO_KIND_BOX, CARGO_KIND_PALLET, CARGO_KIND_TOTE } from '../frame'
-import { DROP_CONFIRM, FlowFactTracker, MAX_FACTS, STALL_MERGE_GAP, STALL_TIME, summarizeFlowFacts } from './flowFacts'
+import { DROP_CONFIRM, FlowFactTracker, MAX_FACTS, STALL_MERGE_GAP, STALL_TIME, THROUGH_MERGE, summarizeFlowFacts } from './flowFacts'
 import type { FlowBeamReading, FlowContact, FlowFact, FlowStepInput } from './flowFacts'
 import { PACKAGE_FORMAT } from '../parts/partPackage'
 import type { PartPackage } from '../parts/partPackage'
@@ -335,5 +335,45 @@ describe('the record', () => {
     expect(tr.facts().length).toBe(MAX_FACTS)
     expect(tr.overflow).toBe(25)
     expect(summarizeFlowFacts(tr.facts(), tr.overflow)).toBe(`${MAX_FACTS} tipped, 25 more not kept`)
+  })
+})
+
+describe('through: a driven body inside another part', () => {
+  const hit = (depth: number, link = 'arm') => ({ part: 'rb', link, against: { part: 'belt', link: 'guard' }, depth, at: [1, 1, 1] })
+
+  it('opens one record per pair, keeps the deepest, and closes it with its duration', () => {
+    const tr = new FlowFactTracker([])
+    tr.through(1, [hit(0.01)])
+    tr.through(1 + DT, [hit(0.03)])
+    tr.through(1 + 2 * DT, [hit(0.02)])
+    tr.through(1.5, [])
+    const facts = tr.facts()
+    expect(facts).toHaveLength(1)
+    expect(facts[0]).toMatchObject({ kind: 'through', t: 1, part: 'rb', link: 'arm', against: ['belt (guard)'], depth: 0.03, duration: 0.5 })
+    expect(facts[0]!.message).toContain("link 'arm' passed through")
+  })
+
+  it('names a held load by its cargo, and the floor', () => {
+    const tr = new FlowFactTracker([])
+    tr.through(2, [{ part: 'rb', cargo: 7, against: {}, depth: 0.02, at: [0, 0, 0] }])
+    tr.finish(3)
+    const f = tr.facts()[0]!
+    expect(f).toMatchObject({ cargo: 7, against: ['floor'], ongoing: true, duration: 1 })
+    expect(f.message).toContain('cargo 7')
+    expect(f.message).toContain('the floor')
+  })
+
+  it('keeps two solids a link passes through as two records, and counts passes close together in one', () => {
+    const tr = new FlowFactTracker([])
+    tr.through(1, [hit(0.01), { ...hit(0.01), against: { part: 'chute' } }])
+    tr.through(2, [])
+    tr.through(3, [hit(0.02)])
+    tr.through(4, [])
+    expect(tr.facts().map((f) => [f.t, f.against![0], f.count ?? 1])).toEqual([[1, 'belt (guard)', 2], [1, 'chute', 1]])
+    expect(tr.facts()[0]).toMatchObject({ depth: 0.02, duration: 3 })
+    expect(tr.facts()[0]!.message).toContain('(2 times)')
+    // a pass long after the last is a record of its own
+    tr.through(4 + THROUGH_MERGE + 1, [hit(0.01)])
+    expect(summarizeFlowFacts(tr.facts())).toBe('3 through')
   })
 })

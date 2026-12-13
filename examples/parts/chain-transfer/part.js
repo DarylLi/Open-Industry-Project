@@ -92,6 +92,8 @@ definePart({
           shape: { kind: 'box', size: [p.chains * p.distance, THIN, p.laneLength] },
           offset: [0, -THIN / 2, 0],
           conveys: true,
+          // raised, it stands in the roller conveyor it is set into: the chains come up between its rollers
+          throughDeck: true,
           hidden: true,
           color: DARK,
         },

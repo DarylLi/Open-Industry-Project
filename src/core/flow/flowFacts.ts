@@ -15,10 +15,10 @@ import { conveyingSurfaceAt } from '../conveyor/conveyorSurface'
 import { CARGO_CAP_HEAVY, capsOfKind, cargoKindName } from '../frame'
 import type { PartInstance } from '../types'
 
-export type FlowFactKind = 'dropped' | 'tipped' | 'stalled' | 'flicker' | 'lost' | 'failed' | 'inside'
+export type FlowFactKind = 'dropped' | 'tipped' | 'stalled' | 'flicker' | 'lost' | 'failed' | 'inside' | 'through'
 
 /** The kinds, in the order a report lists them. */
-export const FLOW_FACT_KINDS: readonly FlowFactKind[] = ['inside', 'dropped', 'lost', 'tipped', 'flicker', 'stalled', 'failed']
+export const FLOW_FACT_KINDS: readonly FlowFactKind[] = ['inside', 'through', 'dropped', 'lost', 'tipped', 'flicker', 'stalled', 'failed']
 
 /**
  * One physical fact about the run. `id` is the fact's own: a fact that is still unfolding (a stall) is reported when
@@ -44,15 +44,15 @@ export interface FlowFact {
   gap?: number
   /** flicker: the sensor's BOOL tags that changed during the gap (what the program saw) */
   tags?: string[]
-  /** flicker: how many flickers this record stands for (repeats on one beam close together are merged) */
+  /** flicker / through: how many this record stands for (repeats close together are merged) */
   count?: number
   /** tipped: the box's up axis from vertical (degrees) when it passed the threshold */
   angle?: number
   /** dropped / lost: the height (m) the box's bottom was supported at before it fell */
   from?: number
-  /** stalled: how long (s) it lasted; absent while it is still going */
+  /** stalled / through: how long (s) it lasted; absent while it is still going */
   duration?: number
-  /** stalled: true when the run ended with it still going */
+  /** stalled / through: true when the run ended with it still going */
   ongoing?: boolean
   /** stalled: the most boxes held still on the conveyor at once during it */
   boxes?: number
@@ -62,8 +62,11 @@ export interface FlowFact {
    *  and other cargo: a part id, with the link for a part of several solids (`wrapper-1 (COL_Body_64)`).
    *  inside: the solids the body started in, deepest first, named the same way, and `floor` for the floor */
   against?: string[]
-  /** inside: how far (m) the body reached into the deepest of the solids it started in */
+  /** inside: how far (m) the body reached into the deepest of the solids it started in.
+   *  through: the deepest the moving link or held load reached into the solid */
   depth?: number
+  /** through: the moving part is seated on the solid's part, or the solid's part on it (their `parent`) */
+  seated?: boolean
   message: string
 }
 
@@ -128,6 +131,22 @@ export interface FlowOverlap {
   depth: number
 }
 
+/** A body the sim moves directly (a driven rig link, or a load a gripper holds) reaching into another part's solid
+ *  this step. The physics never stops such a body, so this is the only report of it. */
+export interface FlowThrough {
+  /** the part whose link moved, or whose gripper holds `cargo` */
+  part: string
+  /** the moving link; absent for a held load */
+  link?: string
+  /** the held load's cargo frame id */
+  cargo?: number
+  /** the solid: its part, and its link when the part has several solids; absent part = the floor */
+  against: { part?: string; link?: string }
+  depth: number
+  at: readonly number[]
+  seated?: boolean
+}
+
 /** A blocked beam's point (world m) and the cargo body there, if one is. */
 export interface FlowBeamTarget {
   cargo: number | undefined
@@ -178,6 +197,10 @@ export const STALL_MERGE_GAP = 2
 export const FLICKER_GAP = 0.1
 /** flickers on one beam closer together than this (s) are one record, counted (a box rocking in front of an eye) */
 export const FLICKER_MERGE = 1
+/** s: a pair that passes through again within this of its last pass is the same record, counted: the carriers of a
+ *  loop pass one chute's wall one after another, a robot swings through one guard every cycle. Without it a sorter
+ *  filled the fact list in one run (1969 records on an eight-induction loop) */
+export const THROUGH_MERGE = 30
 /** the most facts kept; more are counted in `overflow`, never stored */
 export const MAX_FACTS = 2000
 
@@ -271,6 +294,10 @@ export class FlowFactTracker {
   private readonly rowStates: (BodyState | undefined)[] = []
   private readonly beams = new Map<string, Map<string, BeamState>>()
   private readonly stalls = new Map<string, StallEpisode>()
+  /** what passes through what, by pair, while it lasts (through) */
+  private readonly throughs = new Map<string, FlowFact>()
+  /** a pair's record after its last pass ended, and when that was: a pass within THROUGH_MERGE counts in it */
+  private readonly throughsDone = new Map<string, { fact: FlowFact; end: number }>()
   /** origins noted before the body's first step (the spawn happens mid-step, the row shows up the same step) */
   private readonly pendingOrigins = new Map<number, string>()
   /** the previous step's tag writes per sensor part (a fresh object per step, so holding it is free) */
@@ -371,6 +398,69 @@ export class FlowFactTracker {
    *  story too (the case was not there to pick), and the robot's Fault tag alone does not say which step or why. */
   failed(part: string, t: number, at: readonly number[], message: string): void {
     this.emit({ kind: 'failed', t, at: [round3(at[0] ?? 0), round3(at[1] ?? 0), round3(at[2] ?? 0)], part, message: `${this.label(part)}: ${message}` })
+  }
+
+  /** This step's driven bodies inside other parts' solids (FlowThrough). A pair seen on the step before continues
+   *  its fact, keeping the deepest reach; a pair not seen this step ended, and its fact gets how long it lasted. The
+   *  caller only looks at bodies that moved, so a link parked inside a solid ends its fact when it stops. */
+  through(t: number, hits: readonly FlowThrough[]): void {
+    if (hits.length === 0 && this.throughs.size === 0) return
+    const seen = new Set<string>()
+    for (const h of hits) {
+      const solid = h.against.part === undefined ? 'floor' : h.against.link === undefined ? h.against.part : `${h.against.part} (${h.against.link})`
+      const key = `${h.part}|${h.link ?? ''}|${h.cargo ?? ''}|${solid}`
+      seen.add(key)
+      const open = this.throughs.get(key)
+      if (open) {
+        if (h.depth > (open.depth ?? 0)) {
+          open.depth = round3(h.depth)
+          open.message = this.throughMessage(open, h)
+          this.dirty.add(open)
+        }
+        continue
+      }
+      const done = this.throughsDone.get(key)
+      if (done && t - done.end <= THROUGH_MERGE) {
+        const f = done.fact
+        f.count = (f.count ?? 1) + 1
+        delete f.ongoing
+        if (h.depth > (f.depth ?? 0)) f.depth = round3(h.depth)
+        f.message = this.throughMessage(f, h)
+        this.throughs.set(key, f)
+        this.throughsDone.delete(key)
+        this.dirty.add(f)
+        continue
+      }
+      const f = this.emit({
+        kind: 'through',
+        t,
+        at: [round3(h.at[0] ?? 0), round3(h.at[1] ?? 0), round3(h.at[2] ?? 0)],
+        part: h.part,
+        ...(h.link !== undefined ? { link: h.link } : {}),
+        ...(h.cargo !== undefined ? { cargo: h.cargo } : {}),
+        against: [solid],
+        depth: round3(h.depth),
+        ...(h.seated ? { seated: true } : {}),
+        message: '',
+      })
+      f.message = this.throughMessage(f, h)
+      this.throughs.set(key, f)
+    }
+    for (const [key, f] of this.throughs) {
+      if (seen.has(key)) continue
+      this.throughs.delete(key)
+      // a counted record's duration is the time from its first pass to the end of its last
+      f.duration = round3(Math.max(0, t - f.t))
+      this.throughsDone.set(key, { fact: f, end: t })
+      this.dirty.add(f)
+    }
+  }
+
+  private throughMessage(f: FlowFact, h: FlowThrough): string {
+    const who = h.cargo !== undefined ? `the load ${this.label(h.part)} holds (cargo ${h.cargo})` : `${this.label(h.part)} link '${h.link}'`
+    const solid = h.against.part === undefined ? 'the floor' : h.against.link === undefined ? this.label(h.against.part) : `${this.label(h.against.part)} link '${h.against.link}'`
+    const times = f.count && f.count > 1 ? ` (${f.count} times)` : ''
+    return `${who} passed through ${solid}, ${Math.round((f.depth ?? 0) * 1000)} mm deep${times}${f.seated ? ' (one is seated on the other)' : ''}`
   }
 
   /** feed one step */
@@ -546,6 +636,12 @@ export class FlowFactTracker {
   /** the run ended at `t`: a stall still going is reported with how long it lasted so far */
   finish(t: number = this.lastT): void {
     for (const ep of [...this.stalls.values()]) this.closeStall(ep, ep.emptySince ?? t, ep.emptySince === undefined)
+    for (const f of this.throughs.values()) {
+      f.duration = round3(Math.max(0, t - f.t))
+      f.ongoing = true
+      this.dirty.add(f)
+    }
+    this.throughs.clear()
     // a box that reached the floor just before the end is on it as far as this run knows
     for (const st of this.bodies.values()) {
       if (st.pending) this.emit(st.pending)

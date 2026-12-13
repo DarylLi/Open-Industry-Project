@@ -73,6 +73,7 @@
           0
         ],
         "conveys": true,
+        "throughDeck": true,
         "hidden": true,
         "color": [
           0.12,
