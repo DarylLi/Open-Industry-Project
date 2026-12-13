@@ -16,7 +16,7 @@ import type { CargoPiece } from '../core/cargoBody'
 import { registryRevision } from '../core/parts/partRegistry'
 import { anyAssembly, assemblyMarkNames, cargoLayer, seatedCollides } from './assemblyBodies'
 import type { BodyHolds } from './bodyHolds'
-import { composeUnitRows, wrapBodies } from './cargoLoads'
+import { composeUnitRows, refreshWrapBodies, wrapBodies } from './cargoLoads'
 import { LAYER_MOVING } from './layers'
 import { bodyKey } from './worldTypes'
 import type { JoltModule, LiveBox, PartGroup, StepClock, UnitLoad } from './worldTypes'
@@ -25,7 +25,8 @@ import type { JoltModule, LiveBox, PartGroup, StepClock, UnitLoad } from './worl
 const GRID_CELL = 2
 export const GRID_MIN_ROWS = 64
 const GRID_MAX_CELLS = 256
-const gridKey = (ix: number, iz: number): number => (ix + 32768) * 65536 + (iz + 32768)
+/** the bucket of floor cell (ix, iz) in a table of `mask + 1` buckets */
+const cellBucket = (ix: number, iz: number, mask: number): number => (Math.imul(ix, 73856093) ^ Math.imul(iz, 19349663)) & mask
 const ascending = (a: number, b: number): number => a - b
 
 export class CargoRegistry {
@@ -51,6 +52,11 @@ export class CargoRegistry {
   private stepSnapStep = -1
   private stepSnapRev = -1
   private stepSnap: Float32Array | null = null
+  /** counts the snapshots kept as the step's, so what is derived from one can be kept with it */
+  private stepSnapGen = 0
+  /** wrapBodies' answer, kept while the snapshot it was read from is the step's, with the row each entry was read
+   *  for and the step it was made on */
+  private wrapKept: { gen: number; step: number; bodies: WrapBody[]; boxes: LiveBox[] } | null = null
   /** a step is running (beginStep..endStep): a pose write then leaves the step's snapshot as it is (placeBody) */
   private stepping = false
   /** the pallet colliders (bodyFactory buildPalletShape), built once per size (mm) and shared by every pallet body
@@ -76,7 +82,17 @@ export class CargoRegistry {
   // returns ascending row indices, so it visits rows in the scan's own order: every sum, count and
   // tie-break comes out exactly as the full scan's (the golden trace does not move). Below GRID_MIN_ROWS, or for a
   // query spanning more than GRID_MAX_CELLS, the plain scan is cheaper and is what runs.
-  private rowGrid = new Map<number, number[]>()
+  // The rows are filed by a hash of their cell into flat arrays (a counting sort, so a bucket lists its rows in
+  // ascending order), and a query keeps only the rows whose own cell is the one asked. Made again every step, so it
+  // allocates nothing at a steady row count, and an area the cargo has left costs nothing.
+  private gridMask = 0
+  /** bucket b's rows are gridRows[gridStart[b] .. gridStart[b + 1]) */
+  private gridStart = new Int32Array(0)
+  private gridRows = new Int32Array(0)
+  /** each row's floor cell; a row whose centre is not finite is in no bucket */
+  private rowCellX = new Int32Array(0)
+  private rowCellZ = new Int32Array(0)
+  private rowBucket = new Int32Array(0)
   private rowGridStep = -1
   private rowGridRev = -1
   /** the largest bounding radius of any row this step: how far a beam can reach into a neighbouring cell */
@@ -602,9 +618,26 @@ export class CargoRegistry {
     m.set(d.id, d)
   }
 
-  /** every live cargo body as the load measure sees it (core/cargoWrap), row for row with this.boxes */
+  /** every live cargo body as the load measure sees it (core/cargoWrap), row for row with this.boxes. Kept while the
+   *  step's snapshot stands (a body's half extents never change), so every product-state op of a step shares one:
+   *  a wrapper dressing its load on every step otherwise made four arrays for each cargo body in the scene. Read
+   *  only, and only within the call that asked: on a later step the same entries hold the new poses. */
   wrapBodies(): WrapBody[] {
-    return wrapBodies(this.boxes, this.stepSnapshot())
+    const snap = this.stepSnapshot()
+    const kept = this.wrapKept
+    if (kept !== null && kept.gen === this.stepSnapGen) return kept.bodies
+    const step = this.clock.step
+    // A list from an earlier step is held by nobody (every op reads it within its call), so its entries are updated
+    // in place for the rows that hold the same body. One made again within this step is new, since an op may still
+    // hold the one it replaces (a join re-reads the list while the op that asked for it runs).
+    if (kept !== null && kept.step !== step) {
+      refreshWrapBodies(kept.bodies, kept.boxes, this.boxes, snap)
+      kept.gen = this.stepSnapGen
+      kept.step = step
+      return kept.bodies
+    }
+    this.wrapKept = { gen: this.stepSnapGen, step, bodies: wrapBodies(this.boxes, snap), boxes: [...this.boxes] }
+    return this.wrapKept.bodies
   }
 
   /**
@@ -694,6 +727,7 @@ export class CargoRegistry {
 
   private keepAsStepSnapshot(snap: Float32Array): Float32Array {
     this.stepSnap = snap
+    this.stepSnapGen++
     this.stepSnapStep = this.clock.step
     this.stepSnapRev = this.boxesRev
     return snap
@@ -703,18 +737,58 @@ export class CargoRegistry {
     if (this.rowGridStep === this.clock.step && this.rowGridRev === this.boxesRev) return
     this.rowGridStep = this.clock.step
     this.rowGridRev = this.boxesRev
-    for (const list of this.rowGrid.values()) list.length = 0
+    const boxes = this.boxes
+    const n = boxes.length
+    let buckets = 64
+    while (buckets < 2 * n) buckets *= 2
+    if (this.gridStart.length < buckets + 1) this.gridStart = new Int32Array(buckets + 1)
+    if (this.rowCellX.length < n) {
+      const cap = Math.max(n, this.rowCellX.length * 2)
+      this.rowCellX = new Int32Array(cap)
+      this.rowCellZ = new Int32Array(cap)
+      this.rowBucket = new Int32Array(cap)
+      this.gridRows = new Int32Array(cap)
+    }
+    const mask = buckets - 1
+    this.gridMask = mask
+    const start = this.gridStart
+    start.fill(0, 0, buckets + 1)
+    const cellX = this.rowCellX
+    const cellZ = this.rowCellZ
+    const bucketOf = this.rowBucket
     let maxRSq = 0
-    for (let i = 0; i < this.boxes.length; i++) {
-      const box = this.boxes[i]!
+    for (let i = 0; i < n; i++) {
+      const box = boxes[i]!
       const o = i * 7
-      const key = gridKey(Math.floor((snap[o] as number) / GRID_CELL), Math.floor((snap[o + 2] as number) / GRID_CELL))
-      let list = this.rowGrid.get(key)
-      if (!list) this.rowGrid.set(key, (list = []))
-      list.push(i)
+      const x = snap[o] as number
+      const z = snap[o + 2] as number
       const rSq = box.hx * box.hx + box.hy * box.hy + box.hz * box.hz
       if (rSq > maxRSq) maxRSq = rSq
+      if (!Number.isFinite(x) || !Number.isFinite(z)) {
+        bucketOf[i] = -1 // not finite: no query reaches it
+        continue
+      }
+      const ix = Math.floor(x / GRID_CELL) | 0
+      const iz = Math.floor(z / GRID_CELL) | 0
+      cellX[i] = ix
+      cellZ[i] = iz
+      const b = cellBucket(ix, iz, mask)
+      bucketOf[i] = b
+      start[b + 1] = start[b + 1]! + 1
     }
+    for (let b = 0; b < buckets; b++) start[b + 1] = start[b + 1]! + start[b]!
+    // filled in row order, so each bucket's rows come out ascending; the fill moves each bucket's start to its end,
+    // and walking back down puts the starts back
+    const rows = this.gridRows
+    for (let i = 0; i < n; i++) {
+      const b = bucketOf[i]!
+      if (b < 0) continue
+      const k = start[b]!
+      rows[k] = i
+      start[b] = k + 1
+    }
+    for (let b = buckets; b > 0; b--) start[b] = start[b - 1]!
+    start[0] = 0
     this.rowGridMaxR = Math.sqrt(maxRSq)
   }
 
@@ -739,10 +813,14 @@ export class CargoRegistry {
     this.ensureRowGrid(snap)
     const out = this.nearRows
     out.length = 0
+    const { gridMask: mask, gridStart: start, gridRows: rows, rowCellX: cellX, rowCellZ: cellZ } = this
     for (let ix = ix0; ix <= ix1; ix++) {
       for (let iz = iz0; iz <= iz1; iz++) {
-        const list = this.rowGrid.get(gridKey(ix, iz))
-        if (list) for (const i of list) out.push(i)
+        const b = cellBucket(ix, iz, mask)
+        for (let k = start[b]!, end = start[b + 1]!; k < end; k++) {
+          const i = rows[k]!
+          if (cellX[i] === ix && cellZ[i] === iz) out.push(i)
+        }
       }
     }
     return out.sort(ascending)
@@ -759,10 +837,14 @@ export class CargoRegistry {
     const iz1 = Math.floor(z1 / GRID_CELL)
     if (!((ix1 - ix0 + 1) * (iz1 - iz0 + 1) <= GRID_MAX_CELLS)) return null // huge, or not finite
     this.ensureRowGrid(snap)
+    const { gridMask: mask, gridStart: start, gridRows: rows, rowCellX: cellX, rowCellZ: cellZ } = this
     for (let ix = ix0; ix <= ix1; ix++) {
       for (let iz = iz0; iz <= iz1; iz++) {
-        const list = this.rowGrid.get(gridKey(ix, iz))
-        if (list !== undefined && list.length > 0) return false
+        const b = cellBucket(ix, iz, mask)
+        for (let k = start[b]!, end = start[b + 1]!; k < end; k++) {
+          const i = rows[k]!
+          if (cellX[i] === ix && cellZ[i] === iz) return false
+        }
       }
     }
     return true

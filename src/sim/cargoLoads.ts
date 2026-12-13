@@ -26,6 +26,37 @@ export function wrapBodies(boxes: readonly LiveBox[], snap: Float32Array): WrapB
   return out
 }
 
+/** {@link wrapBodies} again into `bodies`, which was read for the rows `was`: an entry for the same body keeps its
+ *  arrays and takes the new pose, and `was` becomes `boxes` */
+export function refreshWrapBodies(bodies: WrapBody[], was: LiveBox[], boxes: readonly LiveBox[], snap: Float32Array): void {
+  const n = boxes.length
+  for (let i = 0; i < n; i++) {
+    const box = boxes[i]!
+    const o = i * 7
+    const b = bodies[i]
+    if (b === undefined || was[i] !== box) {
+      bodies[i] = {
+        pos: [snap[o] as number, snap[o + 1] as number, snap[o + 2] as number],
+        quat: [snap[o + 3] as number, snap[o + 4] as number, snap[o + 5] as number, snap[o + 6] as number],
+        half: [box.hx, box.hy, box.hz],
+      }
+      was[i] = box
+      continue
+    }
+    const p = b.pos
+    const q = b.quat
+    p[0] = snap[o] as number
+    p[1] = snap[o + 1] as number
+    p[2] = snap[o + 2] as number
+    q[0] = snap[o + 3] as number
+    q[1] = snap[o + 4] as number
+    q[2] = snap[o + 5] as number
+    q[3] = snap[o + 6] as number
+  }
+  bodies.length = n
+  was.length = n
+}
+
 /** leave marks on a piece: on its unit when it is joined (so they apply to the whole load), else on the piece. A
  *  mark of a declared product attribute must be of its kind; one that is not is refused and reported against the
  *  machine that made it (`by`), rather than turning an authored boolean into a string mid-run. */

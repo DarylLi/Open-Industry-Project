@@ -68,13 +68,29 @@ export function wrapLoad(anchor: number, bodies: readonly WrapBody[], anchorIsPa
   const a = bodies[anchor]
   if (!a) return null
   const inv = qConjugate(a.quat)
+  const [qx, qy, qz, qw] = inv
+  const [ax, ay, az] = a.pos
+  const reachX = a.half[0] + FOOTPRINT_SLACK
+  const reachZ = a.half[2] + FOOTPRINT_SLACK
   const cands: { i: number; min: Vec3; max: Vec3 }[] = []
   for (let i = 0; i < bodies.length; i++) {
     if (i === anchor) continue
     const b = bodies[i]!
-    const c = qApply(inv, [b.pos[0] - a.pos[0], b.pos[1] - a.pos[1], b.pos[2] - a.pos[2]])
-    if (c[1] <= 0) continue
-    if (Math.abs(c[0]) > a.half[0] + FOOTPRINT_SLACK || Math.abs(c[2]) > a.half[2] + FOOTPRINT_SLACK) continue
+    // qApply(inv, b.pos - a.pos) term for term, in locals: this runs for every cargo body on each ctx.dress, and
+    // almost all of them fail the footprint test
+    const x = b.pos[0] - ax
+    const y = b.pos[1] - ay
+    const z = b.pos[2] - az
+    const tx = 2 * (qy * z - qz * y)
+    const ty = 2 * (qz * x - qx * z)
+    const tz = 2 * (qx * y - qy * x)
+    const c1 = y + qw * ty + (qz * tx - qx * tz)
+    if (c1 <= 0) continue
+    const c0 = x + qw * tx + (qy * tz - qz * ty)
+    if (Math.abs(c0) > reachX) continue
+    const c2 = z + qw * tz + (qx * ty - qy * tx)
+    if (Math.abs(c2) > reachZ) continue
+    const c: Vec3 = [c0, c1, c2]
     // the body's box in the anchor's frame: its three half-axes, rotated, summed per axis
     const rel = qMul(inv, b.quat)
     const ex = qApply(rel, [b.half[0], 0, 0])
