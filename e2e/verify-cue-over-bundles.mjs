@@ -5,46 +5,32 @@
 // that comes after it paints over it. Under WebGPU, three records render bundles at the top of the
 // pass and executes them at the bottom of it, in scene-child order (three.webgpu.js:
 // `_renderBundles` -> `renderBundles.push`, `finishRender` -> `executeBundles`), so the relative
-// order of two bundle groups is a draw order. With the instance pool's output group mounted after
-// view.partsGroup, its merged opaque hardware executes last and draws straight over the marker: the
-// infeed conveyor behind the demo's case source draws untinted, and while the scene loads (parts
-// entering the pool, structural changes rendering the odd frame unbundled) the two orders alternate,
-// a visible flicker behind the marker. Fix: bundleGroups.mountOpaqueBundleGroupFirst.
+// order of two bundle groups is a draw order. A bundle group mounted after view.partsGroup draws over
+// the marker in every bundled frame, and a structural change renders the next frame unbundled (the
+// live-edit hold in bundleGroups.ts), where the marker shows: a flicker on every edit. Two groups
+// hold opaque content that must run first: the instance pool's merges (mountOpaqueBundleGroupBefore,
+// checked by instancePool.test.ts) and the backdrop building (view.backdropGroup, shown in a scene
+// with no building of its own, mounted first in RenderView's constructor). This gate checks the backdrop.
 //
-// The assertion compares two renders: the same frame under `?nobundle`
-// (no bundles, one correctly-sorted render list) is the ground truth, and the default path must
-// match it. A regression that reorders the bundle groups again fails here even if the absolute
-// colours shift for unrelated reasons.
+// It deletes the demo's building, so the backdrop shows, and frames the marker from above against the
+// backdrop's floor. The same frame under `?nobundle` (no bundles, one correctly-sorted render list) is
+// the ground truth, and the default path must match it, so a regression that reorders the bundle
+// groups fails here even if the absolute colours shift for unrelated reasons.
 //
-// Run: node e2e/verify-cue-over-bundles.mjs [--headed]
+// Run: node e2e/verify-cue-over-bundles.mjs (OIP_E2E_SHOW=1 to watch)
 /* global process, console, window, localStorage */
 import { startServer } from './_server.mjs'
-import { chromium } from 'playwright'
+import { launchWebGpu } from './_webgpuBrowser.mjs'
 import { cleanShot } from './_shot.mjs'
 import sharp from 'sharp'
 
 const { port: PORT, vite } = await startServer()
 const OUT = 'e2e/shots'
-const HEADED = process.argv.includes('--headed')
-// the marker overlaps the infeed conveyor over roughly this fraction of the frame; a punch-through
-// moved 1.17% of all pixels, so anything at/above a tenth of that is the bug, not noise
-const MAX_DIFF_PCT = 0.1
+// the backdrop's floor painting over the marker moved 3.5% of all pixels; the two paths otherwise differ by ~0.05%
+const MAX_DIFF_PCT = 0.5
 
-async function launch() {
-  for (const opts of [
-    { channel: 'msedge', headless: !HEADED, args: ['--enable-unsafe-webgpu'] },
-    { headless: !HEADED, args: ['--enable-unsafe-webgpu'] },
-  ]) {
-    try {
-      return await chromium.launch(opts)
-    } catch {
-      /* next launcher */
-    }
-  }
-  throw new Error('could not launch any Chromium')
-}
-
-/** demo scene, parked nose-on to the case-source spawner so its marker overlaps the infeed */
+/** the demo with its building (and the building's dock trailers) deleted, the case-source spawner's marker framed
+ *  from above over the backdrop's floor */
 async function shoot(browser, flags, path) {
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 } })
   try {
@@ -55,12 +41,10 @@ async function shoot(browser, flags, path) {
         /* harmless */
       }
     })
-    await page.goto(`http://localhost:${PORT}/app/?scene=demo${flags}`)
+    await page.goto(`http://localhost:${PORT}/app/?scene=demo&webgpu${flags}`)
     await page.waitForFunction(() => !!(window.__oip?.view && window.__oip.store && window.__oip.sim), null, { timeout: 120000 })
-    // Positive settle signals, never a timed wait. Two of them, and the second is what keeps this
-    // gate from going vacuous: the artifact only exists once the pool has actually merged the
-    // hardware behind the marker, and an early shot (assets quiet, pool not yet rebuilt) draws the
-    // per-part copies from the same bundle as the cue and passes no matter what the mount order is.
+    // Positive settle signals, never a timed wait: assets quiet, and the pool has merged (an early shot draws
+    // the per-part copies from the same bundle as the cue, whatever the mount order)
     await page.waitForFunction(() => window.__oip.assetsBusy?.() === false, null, { timeout: 120000 })
     await page.waitForFunction(
       () => {
@@ -71,17 +55,42 @@ async function shoot(browser, flags, path) {
       { timeout: 60000 },
     )
     await page.waitForTimeout(1500)
+    await page.evaluate(() => {
+      const store = window.__oip.controller.store
+      const b = store.getState().scene.parts.find((p) => p.type === 'building')
+      store.select(b.id)
+      store.deleteSelection()
+      store.select(null)
+    })
+    await page.waitForFunction(() => window.__oip.view.backdropGroup.visible && window.__oip.assetsBusy?.() === false, null, { timeout: 120000 })
+    await page.waitForTimeout(1500)
     const framed = await page.evaluate(() => {
-      const st = window.__oip.store.getState()
       const v = window.__oip.view
-      const sp = st.scene.parts.find((p) => p.packageId === 'oip.box-spawner')
+      const sp = window.__oip.store.getState().scene.parts.find((p) => p.packageId === 'oip.box-spawner')
       if (!sp) return { error: 'demo has no box spawner' }
       const w = v.partWorldPosition(sp.id) ?? sp.position
-      v.setCameraPose({ px: w[0] + 0.2, py: w[1] + 0.35, pz: w[2] + 2.6, tx: w[0], ty: w[1], tz: w[2] - 3 }, { instant: true })
-      return { backend: v.renderer.isWebGPURenderer ? 'WebGPU' : 'WebGL', spawner: sp.name }
+      v.setCameraPose({ px: w[0] + 0.8, py: w[1] + 2.2, pz: w[2] + 1.6, tx: w[0], ty: w[1] - 0.3, tz: w[2] }, { instant: true })
+      // the backend, not isWebGPURenderer: a WebGPURenderer on its WebGL2 fallback has no bundles
+      return { backend: v.renderer.backend?.isWebGPUBackend ? 'WebGPU' : 'WebGL', spawner: sp.name }
     })
     if (framed.error) throw new Error(framed.error)
     await page.waitForTimeout(2000)
+    // The framing must see the marker, or both paths draw the same occluder and the parity passes on nothing (a demo
+    // layout change once parked a dock trailer between the old framing and the spawner). The first thing a ray from
+    // the camera to the spawner meets must be the spawner itself.
+    const seen = await page.evaluate(() => {
+      const v = window.__oip.view
+      const sp = window.__oip.store.getState().scene.parts.find((p) => p.packageId === 'oip.box-spawner')
+      const w = v.partWorldPosition(sp.id) ?? sp.position
+      const from = v.camera.position.clone()
+      const dir = from.clone().set(w[0], w[1], w[2]).sub(from).normalize()
+      v.raycaster.set(from, dir)
+      const hit = v.raycaster.intersectObjects([v.partsGroup, v.backdropGroup, v.boxes.group], true)[0]
+      let q = hit?.object
+      while (q && !q.userData.partId) q = q.parent
+      return { ok: q?.userData.partId === sp.id, first: q?.userData.partId ?? hit?.object.name ?? 'nothing' }
+    })
+    if (!seen.ok) throw new Error(`the camera does not see the spawner (the first hit is ${seen.first}); reframe the shot`)
     await cleanShot(page, path)
     return framed
   } finally {
@@ -89,19 +98,11 @@ async function shoot(browser, flags, path) {
   }
 }
 
-const browser = await launch()
-let failed = false
-try {
-  const a = await shoot(browser, '', `${OUT}/cue-over-bundles.png`)
-  const b = await shoot(browser, '&nobundle', `${OUT}/cue-over-bundles-nobundle.png`)
-  console.log(`framed ${a.spawner} - default backend=${a.backend}, reference backend=${b.backend} (?nobundle)`)
-  if (a.backend !== 'WebGPU') {
-    console.log('note: this machine fell back to WebGL, where there are no bundles - the parity check is vacuous here')
-  }
-
+/** the share of pixels whose RGB differs by more than 12/255, and the largest channel delta among them */
+async function compare(pathA, pathB) {
   const load = async (p) => await sharp(p).raw().toBuffer({ resolveWithObject: true })
-  const def = await load(`${OUT}/cue-over-bundles.png`)
-  const ref = await load(`${OUT}/cue-over-bundles-nobundle.png`)
+  const def = await load(pathA)
+  const ref = await load(pathB)
   if (def.data.length !== ref.data.length) throw new Error('shot sizes differ; cannot compare')
   const c = def.info.channels
   const n = def.data.length / c
@@ -118,14 +119,27 @@ try {
       if (d > max) max = d
     }
   }
-  const pct = (100 * differing) / n
+  return { pct: (100 * differing) / n, max }
+}
+
+const browser = await launchWebGpu()
+let failed = false
+try {
+  const shotA = `${OUT}/cue-over-bundles.png`
+  const shotB = `${OUT}/cue-over-bundles-nobundle.png`
+  const a = await shoot(browser, '', shotA)
+  const b = await shoot(browser, '&nobundle', shotB)
+  console.log(`framed ${a.spawner} over the backdrop - default backend=${a.backend}, reference backend=${b.backend} (?nobundle)`)
+  // without WebGPU there are no bundles and the parity holds whatever the mount order: a pass would mean nothing
+  if (a.backend !== 'WebGPU') throw new Error('the page ran on WebGL, where there are no render bundles to check')
+  const { pct, max } = await compare(shotA, shotB)
   console.log(`bundled vs ?nobundle: ${pct.toFixed(3)}% of pixels differ (max channel delta ${max}); budget ${MAX_DIFF_PCT}%`)
   if (pct > MAX_DIFF_PCT) {
     failed = true
     console.log('FAIL: the bundled frame does not match the unbundled one around the spawner marker.')
-    console.log('      A bundle group holding opaque merges is executing AFTER the one holding the')
-    console.log('      cue - see mountOpaqueBundleGroupFirst in src/render/bundleGroups.ts.')
-    console.log(`      Shots: ${OUT}/cue-over-bundles.png vs ${OUT}/cue-over-bundles-nobundle.png`)
+    console.log("      A bundle group holding opaque content (here the backdrop) executes AFTER view.partsGroup - see the")
+    console.log("      scene.add order in RenderView's constructor and mountOpaqueBundleGroupBefore in src/render/bundleGroups.ts.")
+    console.log(`      Shots: ${shotA} vs ${shotB}`)
   } else {
     console.log('PASS: the cue tints what is behind it on both paths.')
   }

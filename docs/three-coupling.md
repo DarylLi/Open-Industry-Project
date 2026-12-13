@@ -226,8 +226,11 @@ These use public API but lean on r187 *behavior*. Each has a canary or gate.
   mounts the opaque-only merges (instance pool output, part batches) ahead of `view.partsGroup`,
   which carries the rig cues. Appended after it, the pool's merged conveyor hardware would paint over
   every spawner/despawner marker's fill, and flicker against it while a scene loads, since a
-  structural change renders the odd frame unbundled and correctly. Gate:
-  `e2e/verify-cue-over-bundles.mjs` (parity vs `?nobundle`). If a bump changes when bundles execute
+  structural change renders the odd frame unbundled and correctly. The backdrop building
+  (`view.backdropGroup`) is mounted first in RenderView's constructor for the same reason: after the parts
+  group, its floor painted over the markers in a scene with no building of its own. Checked by
+  `instancePool.test.ts` (the pool's order) and `e2e/verify-cue-over-bundles.mjs` (parity vs
+  `?nobundle` over the backdrop). If a bump changes when bundles execute
   or how their order is derived, that gate fails and the overlay-pass rationale needs re-checking.
   The insert is immediately before the parts group rather than at index 0, to keep the reorder as
   small as possible - only the merge's order relative to the group it merges from matters,

@@ -282,7 +282,7 @@ const GATES = [
   },
   {
     script: 'verify-cue-over-bundles.mjs',
-    why: "a translucent CUE (the spawner/despawner marker) must tint what is behind it, not be painted over by it. It is transparent + depthWrite:false on purpose, so it is the one draw that cannot defend itself against a LATER one - and three executes render bundles at the END of the pass in scene-child order, which makes the mount order of two bundle groups a DRAW order. The instance pool's merged hardware was mounted after view.partsGroup and punched straight through every marker, alternating with the frames a structural change rendered unbundled while the scene loaded. Parity against ?nobundle, shot only once the pool has actually merged (an earlier shot passes whatever the order is)",
+    why: "a translucent CUE (the spawner/despawner marker) must tint what is behind it, not be painted over by it. It is transparent + depthWrite:false on purpose, so it is the one draw that cannot defend itself against a LATER one - and three executes render bundles at the END of the pass in scene-child order, which makes the mount order of two bundle groups a DRAW order. A bundle group of opaque content mounted after view.partsGroup draws over every marker, and flickers against it since a structural change renders the next frame unbundled. The backdrop building (a scene with no building of its own) was mounted after it; the instance pool's order is checked by instancePool.test.ts. Parity against ?nobundle on real WebGPU, with the marker over the backdrop's floor and a ray check that the framing sees it",
   },
   {
     script: 'verify-cargo-glass.mjs',
