@@ -400,9 +400,6 @@ export const color = (key: string, label: string, def: string, group?: string, a
 export const text = (key: string, label: string, def: string, placeholder?: string, group?: string): TextParamSpec =>
   ({ kind: 'text', key, label, default: def, ...(placeholder ? { placeholder } : {}), ...(group ? { group } : {}) })
 
-export const partRef = (key: string, label: string, partTypes?: readonly PartType[], group?: string): PartRefParamSpec =>
-  ({ kind: 'partRef', key, label, default: '', ...(partTypes ? { partTypes } : {}), ...(group ? { group } : {}) })
-
 export const tagRef = (key: string, label: string, dir: 'in' | 'out', group?: string): TagRefParamSpec =>
   ({ kind: 'tagRef', key, label, default: '', dir, ...(group ? { group } : {}) })
 
@@ -422,14 +419,10 @@ export const BELT_MAX_TILT_DEG = 89
 // sensors aim their beam along local +Z from the lens at (0, SENSOR_EMIT_Y, SENSOR_EMIT_Z).
 // SENSOR_HEIGHT is every sensor's overall height. The emit point is the photoeye's (the diffuse
 // and colour sensors, whose housing examples/parts/_shared/sensorPhotoeye.js draws with its lens face at
-// SENSOR_EMIT_Z); the laser's deeper housing declares its own, and SENSOR_HALF_X is a coarse
-// shared approximation.
-export const SENSOR_HALF_X = 0.036
+// SENSOR_EMIT_Z); the laser's deeper housing declares its own.
 export const SENSOR_HEIGHT = 0.16
 export const SENSOR_EMIT_Y = 0.1
 export const SENSOR_EMIT_Z = 0.037
-/** pushbutton panel faces local +Z; base on the floor */
-export const PUSH_BUTTON_HEIGHT = 0.18
 
 // --- six-axis joint kinematics (the FK oracle the custom-part "oip.six-axis-robot" rig is parity-tested against) ---
 /** robot joint hard limits (deg), J1..J6 */
@@ -464,8 +457,6 @@ export const BELT_FRICTION = 0.7
  * lane length that spans a host bed of `width` is width · (2 · 0.575 / 1.524).
  */
 export const CHAIN_FIT_WIDTH_FACTOR = (2 * 0.575) / 1.524
-
-export const MARKING_HEIGHT_OFFSET = 0.01
 
 // Stairs run/rise geometry: 0.178 m rise / 0.28 m tread sit at the building-code limits
 // (7 in maximum rise, 11 in minimum tread). Used by snapping to size a flight to the

@@ -51,13 +51,6 @@ export type DockLocation = DockSlotId | 'floating' | 'popout'
 /** every movable panel */
 export const ALL_PANELS: DockPanelId[] = ['tree', 'inspector', 'catalog', 'st', 'history', 'problems', 'watch', 'lesson']
 
-/**
- * Panels that are there only while they have something to show. The Lesson panel holds a project's tutorials, and
- * most projects have none, so App leaves it out of the layout it draws (`hideDockPanel`) until the open project
- * has one. Where the person docked it is kept in the stored layout all the while.
- */
-export const CONDITIONAL_PANELS: DockPanelId[] = ['lesson']
-
 /** panels that can be detached into a floating window (only the PLC editor) */
 export const FLOATABLE_PANELS: DockPanelId[] = ['st']
 

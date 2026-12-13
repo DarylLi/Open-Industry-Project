@@ -152,67 +152,6 @@ export function loadTextureBitmap(url: string, onSettle?: () => void, fallback: 
   return tex
 }
 
-// Shared-decode variant: each URL is fetched + decoded once and the ImageBitmap is shared across
-// every returned Texture. Callers still own their Texture (per-part repeat/colorSpace, disposable;
-// dispose frees only that GPU copy, the bitmap stays cached). Textures handed out while the decode
-// is in flight are filled on arrival, with the same bundle re-record notify as loadTextureBitmap.
-// Currently unused: each caller still holds its own Texture, i.e. its own GPU upload on WebGPU
-// (~10.7 MB per deck), so decks share one Texture with tiling in a material uniform (common.ts
-// deckSurfaceMaterial). Prefer that; use this only when callers need different sampler settings
-// over one image.
-//
-// A failure resolves the entry to the neutral fallback. Entries are permanent, so an unresolved one
-// would leave every later caller on a waiter list nothing drains.
-interface SharedBitmap {
-  image: ImageBitmap | HTMLCanvasElement | null
-  waiters: Texture[]
-  /**
-   * did any non-speculative caller take this bitmap before it resolved? Only then can the decode
-   * arrive for a mesh the view has already recorded, so only then is the re-record notify needed. The
-   * flag is per entry, not per call, because a warm can open an entry a real part later joins. It is
-   * read at resolve time, and one real joiner sets it (see structureRev.ts for the direction rule).
-   */
-  realWaiter: boolean
-}
-const sharedBitmaps = new Map<string, SharedBitmap>()
-export function loadTextureBitmapShared(url: string, fallback: TextureFallback = 'albedo'): Texture {
-  const tex = new Texture()
-  tex.flipY = false
-  let entry = sharedBitmaps.get(url)
-  if (!entry) {
-    const e: SharedBitmap = { image: null, waiters: [], realWaiter: false }
-    entry = e
-    sharedBitmaps.set(url, e)
-    noteSpeculativeFetch(url)
-    const endAsset = warmDepth > 0 ? () => {} : beginAssetLoad()
-    const resolve = (image: ImageBitmap | HTMLCanvasElement | null): void => {
-      e.image = image
-      if (image) {
-        for (const t of e.waiters) {
-          t.image = image
-          t.needsUpdate = true
-        }
-        if (e.realWaiter) notifyBundleStructureChanged()
-      }
-      e.waiters.length = 0
-      endAsset()
-    }
-    fetchBitmap(url, resolve, () => resolve(fallbackImage(fallback)))
-  }
-  if (entry.image) {
-    tex.image = entry.image
-    tex.needsUpdate = true
-  } else {
-    // a caller that is not a speculative warm gives the entry its re-record notify: only its mesh
-    // can already be recorded into a bundle when the decode finishes. A later real joiner sets this
-    // even if a warm opened the entry. One that arrives after the resolve takes the image above,
-    // synchronously, and needs no notify.
-    if (warmDepth === 0) entry.realWaiter = true
-    entry.waiters.push(tex)
-  }
-  return tex
-}
-
 /** the one place a shared app GLB's URL is spelled - the speculative log records the same string */
 function modelUrl(name: string): string {
   return `/models/${name}.glb`

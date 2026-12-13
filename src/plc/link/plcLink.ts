@@ -674,10 +674,3 @@ export class LocalPlcLink implements PlcLink {
     return out
   }
 }
-
-/** Fetch a `.st` asset (e.g. a bundled exercise) and compile it into a link. */
-export async function loadProgram(url: string): Promise<LocalPlcLink> {
-  const res = await fetch(url)
-  if (!res.ok) throw new Error(`failed to load ST program '${url}' (${res.status})`)
-  return new LocalPlcLink(await res.text())
-}

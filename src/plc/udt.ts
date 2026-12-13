@@ -98,14 +98,6 @@ function udtsOf(source: string, a: Ast | null): Udt[] {
 
 const IDENT = /^[A-Za-z_][A-Za-z0-9_]*$/
 
-/**
- * `base` as an array of `dim` elements, or `base` itself for `dim` 0. A picker's arrays are zero-based and sized by
- * count (`DINT[10]`), which in IEC text is `ARRAY[0..9] OF DINT`.
- */
-export function arrayType(base: string, dim: number): string {
-  return dim > 0 ? `ARRAY[0..${Math.floor(dim) - 1}] OF ${base.trim()}` : base.trim()
-}
-
 /** The named type at the bottom of a type as written: `ARRAY[0..3] OF Zone` -> `Zone`, `STRING[20]` -> `STRING`. */
 export function elementTypeName(type: string): string {
   let t = type.trim()

@@ -249,8 +249,8 @@ id `~walkthrough`, which no tutorial file can have.
 - [editor/project/addToProjectText.ts](../src/editor/project/addToProjectText.ts): the starter tutorial, the
   reading of a pasted tutorial or test, and the two prompts. It is fetched with the dialog
   ([AddToProjectHost.tsx](../src/editor/components/AddToProjectHost.tsx)).
-- [editor/dockLayout.ts](../src/editor/dockLayout.ts) `CONDITIONAL_PANELS`: the Lesson panel is kept in the stored
-  layout and left out of the one that is drawn (`hideDockPanel`) until the project has a tutorial.
+- [editor/App.tsx](../src/editor/App.tsx) `hideDockPanel`: the Lesson panel is kept in the stored layout and left
+  out of the one that is drawn until the project has a tutorial.
 
 A picture or a clip is checked to be the type its name says before it is kept, and SVG is not accepted. A clip is shown from the project's own bytes: a tutorial cannot name a file or a player anywhere else. A step's place
 argument reaches the page only inside a quoted attribute selector.

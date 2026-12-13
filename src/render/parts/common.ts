@@ -18,11 +18,7 @@ import {
 import type { Material, Object3D } from 'three'
 import { versionedAssetUrl } from '../../core/assetVersions'
 import type { PartInstance } from '../../core/types'
-import {
-  FLOOR_SURFACE_Y,
-  FRAME_WALL_THICKNESS,
-  GUARD_THICKNESS,
-} from '../../core/types'
+import { FLOOR_SURFACE_Y } from '../../core/types'
 import { beginAssetLoad, isSpeculativeWarm, loadTextureBitmap, noteSpeculativeFetch } from '../gltf'
 import { notifyBundleStructureChanged } from '../bundleGroups'
 import { retireInstancedMeshOnly } from '../gpuRetire'
@@ -507,8 +503,6 @@ function deckSurfaceMaterial(repeat: Vector2, kind: WalkFinish): MeshStandardMat
   return mat
 }
 
-export const deckMaterial = (): MeshStandardMaterial => deckSurfaceMaterial(new Vector2(2, 2), 'deck')
-
 /**
  * The deck map tiles 2× per metre: the deck is UV'd in world metres and
  * scaled by 2, so the floor crop stays a fixed ~0.5 m square at every deck size.
@@ -882,11 +876,6 @@ export function fillInstances(pool: InstancePool, placements: readonly BoxPlacem
   mesh.instanceMatrix.needsUpdate = true
   if (placements.length > 0) mesh.computeBoundingSphere()
   syncBankEmptyVisibility(mesh) // gate-empty bank (all segments cut / toggle off) ⇒ invisible, not a no-op draw that still costs codegen
-}
-
-/** guard wall centre z for a bed of halfWidth */
-export function guardZ(halfWidth: number): number {
-  return halfWidth + FRAME_WALL_THICKNESS + GUARD_THICKNESS / 2
 }
 
 /**

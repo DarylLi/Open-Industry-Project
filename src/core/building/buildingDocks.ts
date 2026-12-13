@@ -92,8 +92,6 @@ export function dockOpenings(part: BuildingPart): DockOpening[] {
 
 /** a personnel door's centre along its cell's run, m from its corner; mirrors AT in scripts/build-personnel-door.mjs */
 export const PERSONNEL_DOOR_AT = 5.0
-/** half the width of the door and its frame along the wall (a 0.9 m leaf in a 0.05 m frame) */
-export const PERSONNEL_DOOR_HALF_WIDTH = 0.5
 
 /** every personnel door of the building (ground floor), building-local: its centre on the wall line and its run's yaw */
 export function personnelDoors(part: BuildingPart): { idx: number; x: number; z: number; yaw: number }[] {

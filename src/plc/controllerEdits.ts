@@ -210,19 +210,6 @@ export function setProgramTask(controller: Controller, index: number, task: stri
   }
 }
 
-/** Run program instance `index`, one on no task, on the controller `plc`, or on the default one with null. An instance on
- *  a task runs on the task's controller (setTaskPlc), so it is left as it is. */
-export function setProgramPlc(controller: Controller, index: number, plc: string | null): Controller {
-  return {
-    ...controller,
-    programs: controller.programs.map((p, i) => {
-      if (i !== index || p.task !== undefined) return p
-      const { plc: _old, ...rest } = p
-      return plc === null ? rest : { ...rest, plc }
-    }),
-  }
-}
-
 /** Point program instance `index` at another PROGRAM type, or with null at the code outside every PROGRAM. */
 export function setProgramType(controller: Controller, index: number, type: string | null): Controller {
   return {

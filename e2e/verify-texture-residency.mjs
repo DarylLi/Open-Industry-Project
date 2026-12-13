@@ -93,8 +93,7 @@ async function evalSafe(page, fn, arg) {
  * bytes and the distinct image behind it. Runs in the page.
  *
  * Grouping is by the underlying image object, not by url: two Textures over one decoded
- * ImageBitmap are still two GPU uploads (loadTextureBitmapShared shares the bitmap and creates a
- * Texture per caller), and that is the waste check 2 looks for.
+ * ImageBitmap are still two GPU uploads, and that is the waste check 2 looks for.
  */
 const CENSUS = () => {
   const v = window.__oip.view

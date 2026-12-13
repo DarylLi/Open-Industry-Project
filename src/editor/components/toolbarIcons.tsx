@@ -368,13 +368,3 @@ export function EditFileIcon() {
     </svg>
   )
 }
-
-/** "Reveal in folder": a folder, its flap at half opacity. */
-export function FolderIcon() {
-  return (
-    <svg viewBox="0 0 16 16" width="12" height="12" fill="currentColor" aria-hidden="true" focusable="false">
-      <path d="M1.5 3.5h5l1.5 1.5h6.5v1.5h-13z" opacity="0.5" />
-      <path d="M1.5 6.5h13v6.5h-13z" />
-    </svg>
-  )
-}

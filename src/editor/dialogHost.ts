@@ -143,11 +143,6 @@ export function activeDocument(): Document {
   return activeWindow().document
 }
 
-/** Whether the PLC panel holds the keyboard focus - docked, floating or in a window of its own. */
-export function plcHasFocus(): boolean {
-  return activeDocument().activeElement?.closest('[data-plc-panel]') != null
-}
-
 /** The body a modal should portal into. */
 export function dialogHost(): HTMLElement {
   return activeDocument().body

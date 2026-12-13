@@ -54,7 +54,6 @@ export {
   renameTask,
   scheduleProgram,
   setProgramTask,
-  setProgramPlc,
   setTaskPlc,
   setProgramType,
   setTaskTiming,
@@ -89,7 +88,7 @@ export {
   type DocumentEdit,
   type NewBlockKind,
 } from './document'
-export { LocalPlcLink, loadProgram, NO_WIRED_BINDINGS, type PlcLink, type WiredBindings } from './link/plcLink'
+export { LocalPlcLink, NO_WIRED_BINDINGS, type PlcLink, type WiredBindings } from './link/plcLink'
 export { commsTags, deviceTags, devicesForTag, sceneTags, unhandledProgramTags } from './bindings'
 export type { DeviceTagField, DeviceTagUse, DeviceTags, SceneTag, TaggedPart } from './bindings'
 export {

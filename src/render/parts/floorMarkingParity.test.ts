@@ -52,7 +52,7 @@ describe('Floor Marking (geometry-function tier - the shader decal styles as col
     expect(byColor(parts, 'secondaryColor').finish).toBe('mesh')
   })
 
-  it('paints flat at the decal lift (y = 0.01, the built-in MARKING_HEIGHT_OFFSET), spanning length × width', () => {
+  it('paints flat at the decal lift (y = 0.01, the built-in decal lift), spanning length × width', () => {
     const prim = byColor(realize(MARK), 'primaryColor').desc
     const ys = axis(prim.positions, 1)
     expect(Math.min(...ys)).toBeCloseTo(0.01, 6)

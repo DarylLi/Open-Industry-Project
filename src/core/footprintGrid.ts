@@ -37,53 +37,10 @@ export function footprintDisc(p: PartInstance): { cx: number; cz: number; r: num
 }
 
 /**
- * Index `candidates` by footprint, returning a lookup that yields the ones near a query part. `tol` is the
- * contact tolerance the caller's own gate uses; the lookup widens by the query's radius plus `tol`.
- */
-export function buildFootprintGrid(
-  candidates: readonly PartInstance[],
-): (query: PartInstance, tol: number) => PartInstance[] {
-  const cellRange = (lo: number, hi: number): [number, number] => [Math.floor(lo / GRID_CELL), Math.floor(hi / GRID_CELL)]
-  const buckets = new Map<string, PartInstance[]>()
-  for (const c of candidates) {
-    const d = footprintDisc(c)
-    const [x0, x1] = cellRange(d.cx - d.r, d.cx + d.r)
-    const [z0, z1] = cellRange(d.cz - d.r, d.cz + d.r)
-    for (let ix = x0; ix <= x1; ix++)
-      for (let iz = z0; iz <= z1; iz++) {
-        const key = `${ix}:${iz}`
-        const list = buckets.get(key)
-        if (list) list.push(c)
-        else buckets.set(key, [c])
-      }
-  }
-  return (query: PartInstance, tol: number): PartInstance[] => {
-    const q = footprintDisc(query)
-    const reach = q.r + tol
-    const [x0, x1] = cellRange(q.cx - reach, q.cx + reach)
-    const [z0, z1] = cellRange(q.cz - reach, q.cz + reach)
-    const near: PartInstance[] = []
-    const seen = new Set<string>()
-    for (let ix = x0; ix <= x1; ix++)
-      for (let iz = z0; iz <= z1; iz++) {
-        const list = buckets.get(`${ix}:${iz}`)
-        if (!list) continue
-        for (const c of list) {
-          if (seen.has(c.id)) continue
-          seen.add(c.id)
-          near.push(c)
-        }
-      }
-    return near
-  }
-}
-
-/**
- * The same grid, but persistent across calls and versioned per cell.
+ * Parts bucketed on a grid by footprint, kept between calls and versioned per cell.
  *
- * `buildFootprintGrid` re-indexes every candidate and re-walks every query on each call, so a
- * resolver over a streamed drag runs the whole broad phase 60x/second even though one part moved.
- * This keeps the buckets between calls: `sync` reconciles them against the new candidate list by
+ * Re-indexing every candidate on each call would run the whole broad phase 60 times a second over a
+ * streamed drag, even though one part moved. This keeps the buckets between calls: `sync` reconciles them against the new candidate list by
  * part identity (only parts whose ref actually changed are re-bucketed), and every touched cell's
  * version is bumped. A caller can then cache the cell keys a query consulted plus their combined
  * version stamp, and skip the query entirely while that stamp holds - versions only ever increase,

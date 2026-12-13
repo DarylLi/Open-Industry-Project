@@ -13,8 +13,6 @@
 import type { GeometryBuilder, MeshPart, ParamValue } from '../parts/partApi'
 import type { PartMaterial } from '../parts/partPackage'
 
-export type RobotToolKind = 'vacuum' | 'gripper' | 'none'
-
 /** the lamp a tool lights while it grips: the vacuum LED, the gripper's status light */
 export const ROBOT_TOOL_LAMP = 'vacuumLamp'
 /** the two finger links a robot carries for the gripper, children of its tool link at the tool frame's origin */

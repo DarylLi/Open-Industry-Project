@@ -1135,7 +1135,7 @@ export function StEditor({ store, state, controller, docked = false, viewOnly = 
     </div>
   )
 
-  // data-plc-panel: whether the PLC panel holds the focus, wherever this is mounted (dialogHost.ts `plcHasFocus`)
+  // data-plc-panel: whether the PLC panel holds the focus, wherever this is mounted (the pop-out gates read it)
   const bodyEl = (
     <div style={body} data-plc-panel="">
           <div style={editorWrap}>
