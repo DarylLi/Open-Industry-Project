@@ -1,7 +1,4 @@
 import { commandDisabledReason, commandEnabled, commandEnabledOn, getCommand, runCommand, runCommandOn, type Command } from '../commands'
-import { partCommandIds } from '../partCommands'
-import { DESKTOP_SHELL } from '../desktop/desktopMenuBridge'
-import type { SdkPart } from '../../core/types'
 import { primaryKey } from '../keyHint'
 import type { EditorState, EditorStore } from '../store/store'
 import type { EditorController } from '../controller'
@@ -12,8 +9,6 @@ import { defineMessages, t } from '../../core/i18n'
 const M = defineMessages('sceneTreeMenu', {
   rename: 'Rename',
   addChild: 'Add Child Node',
-  moveUp: 'Move Up',
-  moveDown: 'Move Down',
   wrapsFocus: 'The part open in the Part Editor is the top of the tree and cannot be wrapped',
   reparent: 'Reparent to New Node',
   unparent: 'Unparent',
@@ -48,7 +43,7 @@ interface SceneTreeMenuProps {
  * The scene tree's one context menu for both row kinds: it builds the right-clicked row's
  * TreeNode and gates every item by capability, so scene parts and rig links share the layout. Split
  * out of SceneTree so the tree component keeps only tree-render concerns - and so the menu-scoped
- * derivations below (selection aggregates, move caps, script gates) run only while a menu is open,
+ * derivations below (selection aggregates, reparent caps) run only while a menu is open,
  * not on every tree render.
  */
 export function SceneTreeMenu({ menu, state, store, controller, onClose, beginRename, beginRenameRig }: SceneTreeMenuProps) {
@@ -71,21 +66,15 @@ export function SceneTreeMenu({ menu, state, store, controller, onClose, beginRe
   const canUnparent = selectedParts.some((p) => p.id !== focusId && (p.parent ?? null) !== focusId)
   // ...and for the same reason the focused part can't be wrapped in a new node (store.reparentToNewNode)
   const wrapsFocus = focusId !== null && sel.has(focusId)
-  // the part actions target a single custom part
-  const oneCustom = selectedParts.length === 1 && selectedParts[0]!.type === 'part' ? (selectedParts[0]! as SdkPart) : null
-  // Move Up/Down reorder within a sibling group (mirrors store.moveSelection): a
-  // selection spanning parents, or one already at a sibling edge, can't move that way
-  const move = (() => {
-    if (selectedParts.length === 0) return { up: false, down: false }
-    const parentKey = selectedParts[0]!.parent ?? null
-    if (!selectedParts.every((p) => (p.parent ?? null) === parentKey)) return { up: false, down: false }
-    const sibs = state.scene.parts.filter((p) => (p.parent ?? null) === parentKey).map((p) => p.id)
-    const idxs = sibs.flatMap((id, i) => (sel.has(id) ? [i] : []))
-    if (idxs.length === 0) return { up: false, down: false }
-    return { up: idxs[0]! > 0, down: idxs[idxs.length - 1]! < sibs.length - 1 }
-  })()
-  // a part's menu is tall (full scene ops); a rig link's is short (the capability subset) - clamp by kind
-  const menuH = menu.src.kind === 'rigLink' ? 232 : 552
+  // Of a custom part's commands (partCommands.ts) only the Part Editor is here: it is how a person gets into a part,
+  // and the guides teach it from this menu. The rest act on the definition and are in the Inspector header.
+  const oneCustom = selectedParts.length === 1 && selectedParts[0]!.type === 'part' ? selectedParts[0]! : null
+  const editorCommand = oneCustom ? (focusId === oneCustom.id ? 'part.closeScene' : 'part.openScene') : null
+  const editorTarget = oneCustom ? { partId: oneCustom.id } : null
+  const editorEnabled = editorCommand !== null && editorTarget !== null && commandEnabledOn(editorCommand, editorTarget)
+  // a part's menu is tall (full scene ops); a rig link's is short (the capability subset) - clamp by kind.
+  // The part's height is its 16 items and 4 separators at the default font size.
+  const menuH = menu.src.kind === 'rigLink' ? 232 : 450
   const menuStyle = { left: Math.min(menu.x, window.innerWidth - MENU_W - 8), top: Math.min(menu.y, window.innerHeight - menuH - 8) }
 
   // Every shortcut in this menu comes from the active keymap, in this platform's notation (⌘ on a Mac).
@@ -137,15 +126,9 @@ export function SceneTreeMenu({ menu, state, store, controller, onClose, beginRe
             {t(M.addChild)}
           </button>
         )}
-        {/* reorder / reparent - part rows only */}
+        {/* reparent - part rows only. Reordering is a drag or the Move Up/Down shortcuts. */}
         {menuIsPart && (
           <>
-            <button className="context-item" disabled={!move.up} onClick={run(() => store.moveSelection(-1))}>
-              {t(M.moveUp)}<span className="context-shortcut">{bindingLabel('edit.moveUp')}</span>
-            </button>
-            <button className="context-item" disabled={!move.down} onClick={run(() => store.moveSelection(1))}>
-              {t(M.moveDown)}<span className="context-shortcut">{bindingLabel('edit.moveDown')}</span>
-            </button>
             <button
               className="context-item"
               disabled={selCount === 0 || wrapsFocus}
@@ -191,26 +174,17 @@ export function SceneTreeMenu({ menu, state, store, controller, onClose, beginRe
             <span className="context-shortcut">{bindingLabel(allGrouped ? 'edit.ungroup' : 'edit.group')}</span>
           </button>
         )}
-        {menuIsPart && oneCustom && (
+        {menuIsPart && editorCommand && editorTarget && (
           <>
             <div className="context-sep" />
-            {/* the part commands (commands.ts partCommandIds) aimed at this part, as its row's icons and the Inspector
-                header run them; the browser leaves out the desktop's own (Reveal in Folder, Put on Shelf) */}
-            {partCommandIds(focusId === oneCustom.id).filter((id) => DESKTOP_SHELL || !getCommand(id)?.shellOnly).map((id) => {
-              const target = { partId: oneCustom.id }
-              const enabled = commandEnabledOn(id, target)
-              return (
-                <button
-                  key={id}
-                  className="context-item"
-                  disabled={!enabled}
-                  title={enabled ? undefined : (commandDisabledReason(id) ?? undefined)}
-                  onClick={run(() => runCommandOn(id, target))}
-                >
-                  {getCommand(id)?.label ?? id}
-                </button>
-              )
-            })}
+            <button
+              className="context-item"
+              disabled={!editorEnabled}
+              title={editorEnabled ? undefined : (commandDisabledReason(editorCommand) ?? undefined)}
+              onClick={run(() => runCommandOn(editorCommand, editorTarget))}
+            >
+              {getCommand(editorCommand)?.label ?? editorCommand}
+            </button>
           </>
         )}
         <div className="context-sep" />

@@ -101,7 +101,7 @@ the line still works with the new version. Run the project's tests (`test-projec
 
 Editing a part in place keeps its id and its origin (status "edited here"). A project that wants the original AND its
 variant, e.g. a heavy-duty conveyor beside the standard one, uses **Save as New Part** (the
-`part.saveAsNew` command, on a part's right-click menu and the Inspector header; `controller.saveAsNewPart`,
+`part.saveAsNew` command, in the Inspector header and the command palette; `controller.saveAsNewPart`,
 `asNewPartFrom` in core/builtInVersion.ts). It copies the part under its own `user.<stem>` id and a "(variant)" name
 into the library; placed parts keep the part they are. Made from a built-in, directly or through the project's copy,
 it records the built-in's id and the version it came from (`origin.appPart`, `origin.app`), and the Inspector says

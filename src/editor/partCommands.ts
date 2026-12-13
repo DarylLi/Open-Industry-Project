@@ -1,7 +1,7 @@
 /**
- * A custom part's commands (commands.ts part.*), in the order every surface that lists them shows them: the Inspector
- * header and the Scene dock's right-click menu. The Part Editor entry is the one that applies: Close while this part
- * is open in it. Each surface decides which to grey and which to leave out, but none keeps a list of its own.
+ * A custom part's commands (commands.ts part.*), in the order the Inspector header lists them. The Scene dock's
+ * right-click menu keeps only the first, the Part Editor: the rest act on the part's definition, and the header shows
+ * them for the part it selects. The Part Editor entry is the one that applies: Close while this part is open in it.
  */
 export function partCommandIds(openInEditor: boolean): readonly string[] {
   return [
