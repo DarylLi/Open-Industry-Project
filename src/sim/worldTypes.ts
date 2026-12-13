@@ -6,6 +6,7 @@ import type { FrameBeamHit } from '../core/frame'
 import type { CargoMarkValue, PartPackage } from '../core/parts/partPackage'
 import type { BehaviorInput } from './embeddedBehavior'
 import type { TravelCount } from './travelCount'
+import type { DeckCurve } from './deckCurve'
 import type { BeamBounds, BeamEmitter } from './cargoSensing'
 import type { ConveyorEntry } from '../core/geometry/collisionShapes'
 import { packageRev } from '../core/parts/partRegistry'
@@ -223,6 +224,12 @@ export interface BehaviorRecord {
   deckBodies?: Jolt.Body[]
   /** the link each of `deckBodies` was built from, in the same order: what a cargo snapshot names a deck by */
   deckLinks?: string[]
+  /** for each of `deckBodies`, the curve of decks it lies inside (deckCurve.ts), or null; absent when none does. A
+   *  deck speed turns such a deck's cargo with the curve. */
+  deckCurves?: (DeckCurve | null)[]
+  /** for each of `deckBodies`, whether it ran on a drive of its own (ctx.setDeckDrive) last tick, for its
+   *  stopped->running wake; absent while the part gives none */
+  wasOwnDriveRunning?: boolean[]
   /** a posable conveying array's decks, one per copy (a cross-belt sorter's carriers): each driven only by
    *  ctx.setSurfaceSpeed(speed, link, i), never by the part-wide surface commands. `was` is each copy's last
    *  running state, for the stopped->running wake. */
@@ -308,6 +315,8 @@ export function behaviorRecord(handle: number, pos: [number, number, number], fw
     wasDeckConveying: undefined,
     deckBodies: undefined,
     deckLinks: undefined,
+    deckCurves: undefined,
+    wasOwnDriveRunning: undefined,
     copyDecks: undefined,
     pos,
     fwd,

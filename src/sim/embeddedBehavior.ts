@@ -67,6 +67,7 @@ interface Instance {
     drive: { forward: number; turn: number } | null
     arc: { cx: number; cz: number; omega: number } | null
     deckSpeed: number | number[] | null
+    deckDrives: Record<string, DeckDriveOut> | null
     copySpeeds: Record<string, number[]> | null
     travel: TravelAsk | null
     robotFailed: string | null
@@ -170,6 +171,34 @@ const MAX_SPAWNS_PER_TICK = 8 // a buggy behavior can't flood the world in one t
 // again lets a getter (or a Proxy, or the part's own `.every`) pass the check and hand back NaN or an object on the
 // second read, straight into Jolt or the frame (docs/part-sandbox.md).
 const finiteOrUndef = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) ? v : undefined)
+
+/** what ctx.setDeckDrive commands one deck with */
+type DeckDrive = { speed: number } | { velocity: Vec3 } | { arc: { center: { x: number; z: number }; omega: number } }
+/** one deck's own drive this tick (ctx.setDeckDrive), checked: a speed along the deck's way, a world velocity, or a
+ *  turn about a world point */
+export type DeckDriveOut = { kind: 'speed'; speed: number } | { kind: 'velocity'; vx: number; vy: number; vz: number } | { kind: 'arc'; cx: number; cz: number; omega: number }
+
+/** a deck drive as the part gave it, or null when it names none of the three or holds a number that is not finite */
+function deckDriveOf(d: unknown): DeckDriveOut | null {
+  if (!d || typeof d !== 'object') return null
+  const o = d as { speed?: unknown; velocity?: { x?: unknown; y?: unknown; z?: unknown }; arc?: { center?: { x?: unknown; z?: unknown }; omega?: unknown } }
+  const given = (o.speed !== undefined ? 1 : 0) + (o.velocity !== undefined ? 1 : 0) + (o.arc !== undefined ? 1 : 0)
+  if (given !== 1) return null
+  if (o.speed !== undefined) {
+    const s = finiteOrUndef(o.speed)
+    return s === undefined ? null : { kind: 'speed', speed: s }
+  }
+  if (o.velocity !== undefined) {
+    const vx = finiteOrUndef(o.velocity?.x)
+    const vy = finiteOrUndef(o.velocity?.y)
+    const vz = finiteOrUndef(o.velocity?.z)
+    return vx === undefined || vy === undefined || vz === undefined ? null : { kind: 'velocity', vx, vy, vz }
+  }
+  const cx = finiteOrUndef(o.arc?.center?.x)
+  const cz = finiteOrUndef(o.arc?.center?.z)
+  const omega = finiteOrUndef(o.arc?.omega)
+  return cx === undefined || cz === undefined || omega === undefined ? null : { kind: 'arc', cx, cz, omega }
+}
 /** the first three entries of `v`, each read once, when all are finite numbers */
 function readVec3(v: unknown): [number, number, number] | null {
   if (!Array.isArray(v)) return null
@@ -344,6 +373,9 @@ export interface BehaviorOutput {
   /** ctx.setSurfaceSpeed: every conveying deck runs along its own local +X at this speed - or, as an array, each deck
    *  (in the rig's `conveys` link order) at its own, a missing entry standing still */
   deckSpeed?: number | number[]
+  /** ctx.setDeckDrive: a deck's own drive this tick, by its `conveys` link, outranking the part-wide surface commands
+   *  for that deck. Present only when commanded this tick. */
+  deckDrives?: Record<string, DeckDriveOut>
   /** ctx.setSurfaceSpeed(speed, link, i): each copy of a posable conveying array at its own speed along its own
    *  local +X, by link, in copy order (0 = stopped). Present only when commanded this tick. */
   copySpeeds?: Record<string, number[]>
@@ -487,6 +519,7 @@ export function create(source: string, paramsJson = '{}', jointsJson?: string, a
       drive: null as { forward: number; turn: number } | null,
       arc: null as { cx: number; cz: number; omega: number } | null,
       deckSpeed: null as number | number[] | null,
+      deckDrives: null as Record<string, DeckDriveOut> | null,
       copySpeeds: null as Record<string, number[]> | null,
       travel: null as TravelAsk | null,
       robotFailed: null as string | null,
@@ -644,6 +677,12 @@ export function create(source: string, paramsJson = '{}', jointsJson?: string, a
           const s = finiteOrUndef(speed)
           if (s !== undefined) out.deckSpeed = s
         }
+      },
+      setDeckDrive: (link: string, drive: DeckDrive) => {
+        if (typeof link !== 'string') return
+        const d = deckDriveOf(drive)
+        // keyed by a name the part gives: a table with no prototype, so no name reaches Object.prototype
+        if (d) (out.deckDrives ??= Object.create(null) as Record<string, DeckDriveOut>)[link] = d
       },
       drive: (forward: number, turn: number) => {
         if (Number.isFinite(forward) && Number.isFinite(turn)) out.drive = { forward, turn }
@@ -1134,6 +1173,7 @@ export function stepDirect(handle: number, input: BehaviorInput, dt: number): Be
     inst.out.drive = null
     inst.out.arc = null
     inst.out.deckSpeed = null
+    inst.out.deckDrives = null
     inst.out.copySpeeds = null
     inst.out.travel = null
     inst.out.robotFailed = null
@@ -1188,6 +1228,7 @@ export function stepDirect(handle: number, input: BehaviorInput, dt: number): Be
       drive: o.drive ?? undefined,
       arc: o.arc ?? undefined,
       deckSpeed: o.deckSpeed ?? undefined,
+      deckDrives: o.deckDrives ?? undefined,
       copySpeeds: o.copySpeeds ?? undefined,
       travel: o.travel ?? undefined,
       robotFailed: o.robotFailed ?? undefined,

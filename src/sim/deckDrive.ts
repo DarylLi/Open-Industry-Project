@@ -1,7 +1,57 @@
 // A behavior's conveying command, folded into its deck's conveyor entries in place each tick (SimWorld
 // tickBehaviors): the entries are the same objects the contact listener and the native facet sync read.
-import type { BehaviorOutput } from './embeddedBehavior'
+import type Jolt from 'jolt-physics'
+import type { DeckCurve } from './deckCurve'
+import type { BehaviorOutput, DeckDriveOut } from './embeddedBehavior'
 import type { BehaviorRecord } from './worldTypes'
+
+/** a deck's entry as the drive writes it: either kind's fields, since a command can turn one kind into the other */
+type LooseEntry = {
+  kind: 'linear' | 'arc'
+  vx?: number; vy?: number; vz?: number
+  cx?: number; cz?: number; omega?: number
+  rise?: number
+  tan?: { x: number; y: number }
+  dir?: { x: number; y: number; z: number }
+  omegaPerSpeed?: number
+}
+
+/** a deck run at `speed` along its way: the turn of the curve it lies in (deckCurve.ts), else its own local +X, read
+ *  off its body now (a hinged section's orientation is whatever its joints put it in this tick), so each section
+ *  carries its own way */
+function runAlong(m: LooseEntry, speed: number, deck: Jolt.Body, curve: DeckCurve | null): void {
+  if (curve) {
+    m.kind = 'arc'
+    m.cx = curve.cx
+    m.cz = curve.cz
+    m.omega = speed * curve.omegaPerSpeed
+    m.rise = curve.rise
+    return
+  }
+  const q = deck.GetRotation()
+  const qx = q.GetX(), qy = q.GetY(), qz = q.GetZ(), qw = q.GetW()
+  m.kind = 'linear'
+  m.vx = speed * (1 - 2 * (qy * qy + qz * qz))
+  m.vy = speed * 2 * (qx * qy + qw * qz)
+  m.vz = speed * 2 * (qx * qz - qw * qy)
+}
+
+/** what a deck's own drive reads as for the spawner interlock and the stopped->running wake: its speed, its velocity
+ *  along the part's forward, or its turn rate. Only whether it is 0 matters to either. */
+export function ownDriveSpeed(d: DeckDriveOut, fwd: readonly number[]): number {
+  if (d.kind === 'speed') return d.speed
+  if (d.kind === 'arc') return d.omega
+  const along = d.vx * fwd[0]! + d.vz * fwd[2]!
+  // a deck driven across the part (a sorter's centre deck pushing to a spur) runs, though not along the forward
+  return along !== 0 ? along : Math.hypot(d.vx, d.vy, d.vz)
+}
+
+function turnAbout(m: LooseEntry, cx: number, cz: number, omega: number): void {
+  m.kind = 'arc'
+  m.cx = cx
+  m.cz = cz
+  m.omega = omega
+}
 
 /** drive every conveying deck of `b` from this tick's output; `sv` is `parsed.surfaceVelocity` */
 export function driveDeckEntries(b: BehaviorRecord, parsed: BehaviorOutput, sv: BehaviorOutput['surfaceVelocity']): void {
@@ -28,20 +78,32 @@ export function driveDeckEntries(b: BehaviorRecord, parsed: BehaviorOutput, sv: 
   }
   // C-convey: drive all of this part's conveying decks in place, with an arc field (curved conveyor) or a
   // linear velocity (belt/roller). Mutating each entry's kind+fields updates what the live contact
-  // listener reads (the entry objects are the same references the conveyors map holds). Arc takes
-  // precedence if both are set.
+  // listener reads (the entry objects are the same references the conveyors map holds).
+  // Precedence, per deck: its own drive (ctx.setDeckDrive), then the part-wide arc, then the deck speed
+  // (ctx.setSurfaceSpeed), then the surface velocity.
   if (b.conveyorEntries) {
     const ces = b.conveyorEntries
+    const own = parsed.deckDrives
+    const links = own ? b.deckLinks : undefined
     for (let i = 0; i < ces.length; i++) {
-      const m = ces[i] as {
-        kind: 'linear' | 'arc'
-        vx?: number; vy?: number; vz?: number
-        cx?: number; cz?: number; omega?: number
-        tan?: { x: number; y: number }
-        dir?: { x: number; y: number; z: number }
-        omegaPerSpeed?: number
-      }
+      const m = ces[i] as LooseEntry
       const deck = b.deckBodies?.[i]
+      const curve = b.deckCurves?.[i] ?? null
+      const mine = links ? own![links[i]!] : undefined
+      if (mine) {
+        if (mine.kind === 'speed') {
+          if (deck) runAlong(m, mine.speed, deck, curve)
+        } else if (mine.kind === 'velocity') {
+          m.kind = 'linear'
+          m.vx = mine.vx
+          m.vy = mine.vy
+          m.vz = mine.vz
+        } else {
+          turnAbout(m, mine.cx, mine.cz, mine.omega)
+          if (curve) m.rise = undefined
+        }
+        continue
+      }
       const speed = parsed.deckSpeed === undefined ? undefined : typeof parsed.deckSpeed === 'number' ? parsed.deckSpeed : (parsed.deckSpeed[i] ?? 0)
       if (!parsed.arc && speed !== undefined && (m.dir || m.omegaPerSpeed !== undefined)) {
         // a swept deck's row: the host worked out its drive from the row's own radius, pitch and heading
@@ -57,20 +119,11 @@ export function driveDeckEntries(b: BehaviorRecord, parsed: BehaviorOutput, sv: 
           m.vz = speed * m.dir!.z
         }
       } else if (!parsed.arc && speed !== undefined && deck) {
-        // ctx.setSurfaceSpeed: along this deck's own local +X, read off its body now (a hinged section's
-        // orientation is whatever its joints put it in this tick), so each section carries its own way
-        const q = deck.GetRotation()
-        const qx = q.GetX(), qy = q.GetY(), qz = q.GetZ(), qw = q.GetW()
-        const s = speed
-        m.kind = 'linear'
-        m.vx = s * (1 - 2 * (qy * qy + qz * qz))
-        m.vy = s * 2 * (qx * qy + qw * qz)
-        m.vz = s * 2 * (qx * qz - qw * qy)
+        runAlong(m, speed, deck, curve)
       } else if (parsed.arc) {
-        m.kind = 'arc'
-        m.cx = parsed.arc.cx
-        m.cz = parsed.arc.cz
-        m.omega = parsed.arc.omega
+        turnAbout(m, parsed.arc.cx, parsed.arc.cz, parsed.arc.omega)
+        // a curve's climb belongs to its own turn, not to the one the part commands
+        if (curve) m.rise = undefined
       } else if (sv) {
         m.kind = 'linear'
         if (m.tan) {

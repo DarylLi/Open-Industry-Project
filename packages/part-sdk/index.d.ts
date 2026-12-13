@@ -698,6 +698,9 @@ export interface PartContext<P extends ParamSchema = ParamSchema, J extends stri
      * Pass an array to run each deck at its own speed, in the order the rig declares its `conveys` links (a missing
      * entry stands still): the zones of an accumulating bed, each stopping on its own photo-eye. A spawner interlocked
      * on the part (`ctx.conveyorRunning`) then reads the first deck, the infeed.
+     * Decks laid end to end along a curve (the slats of a spiral, each with its +X along the path) carry their cargo
+     * round it as a curved conveyor does: a deck inside such a chain turns what it carries with it, at its speed over
+     * the curve's radius, so a load stays square to the path. The host finds the curve from the decks' rest poses.
      * Overrides {@link setSurfaceVelocity} for this tick when both are set; an arc overrides it.
      *
      * With a `link`, it runs the copies of a posable conveying array (`conveys` + `array.posable`: a cross-belt
@@ -707,6 +710,32 @@ export interface PartContext<P extends ParamSchema = ParamSchema, J extends stri
      * never run these copies. An index outside the row is ignored.
      */
     setSurfaceSpeed(speed: number | readonly number[], link?: string, index?: number): void;
+    /**
+     * Drive one conveying deck on its own this tick: the `conveys` link `link`, with exactly one of
+     * - `{ speed }`: m/s along the deck's own local +X (negative runs it back), as {@link setSurfaceSpeed} runs it;
+     * - `{ velocity }`: one world velocity (m/s), as {@link setSurfaceVelocity} gives the whole part;
+     * - `{ arc: { center, omega } }`: a turn about a world point, as {@link setArcSurfaceVelocity} gives the whole part.
+     *
+     * A deck's own drive outranks every part-wide surface command for that deck. The decks given none run on the
+     * part-wide commands, which keep their own order: an arc over a speed over a velocity. So a sorter can run its
+     * main bed and spurs with `setSurfaceSpeed([...])` and give its centre deck a velocity toward the spur it diverts
+     * to. Command it every tick like the others: a deck not given its own drive on a tick goes back to the part-wide
+     * commands. A link that is no `conveys` deck of the part (or a copy of a posable conveying array) is ignored, and so
+     * is a drive that names none or more than one of the three.
+     */
+    setDeckDrive(link: string, drive: {
+        speed: number;
+    } | {
+        velocity: Vec3;
+    } | {
+        arc: {
+            center: {
+                x: number;
+                z: number;
+            };
+            omega: number;
+        };
+    }): void;
     /**
      * Drive the part's base - the mobility primitive (AGVs, mobile robots). `forward` is the speed (m/s) along
      * the part's current facing (its local +X), `turn` is the yaw rate (rad/s, + turns left). The host integrates

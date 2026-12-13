@@ -64,7 +64,8 @@ import { DECK_AXES } from './conveyorContacts'
 import { ConveyorFacets } from './conveyorFacets'
 import { newSleepState, noteCall, stillWaiting, waitCheck, waits } from './partSleep'
 import { advanceTravel, newTravelCount, travelWritten, writeTravel } from './travelCount'
-import { driveDeckEntries } from './deckDrive'
+import { driveDeckEntries, ownDriveSpeed } from './deckDrive'
+import { deckCurves, type DeckPose } from './deckCurve'
 import { DrivenContacts } from './drivenContacts'
 import { SimFlowFacts } from './flowFacts'
 import { buildFrame } from './frameBuild'
@@ -735,6 +736,17 @@ export class SimWorld implements SimCore<BoxFrame> {
               was[i] = on
             }
           }
+          // a deck with a drive of its own (ctx.setDeckDrive) starts on its own edge
+          if (parsed.deckDrives && b.deckLinks && b.deckBodies) {
+            const was = (b.wasOwnDriveRunning ??= [])
+            const links = b.deckLinks
+            for (let i = 0; i < links.length; i++) {
+              const d = parsed.deckDrives[links[i]!]
+              const on = d !== undefined && ownDriveSpeed(d, b.fwd) !== 0
+              if (on && !was[i]) startedDecks.push(b.deckBodies[i]!)
+              was[i] = on
+            }
+          } else if (b.wasOwnDriveRunning) b.wasOwnDriveRunning = undefined
         }
         // live interlock speed: a spawner gating on this conveyor reads the behavior's commanded (PLC-gated /
         // reversed) forward speed, not just the saved param - so spawning pauses the moment a run tag stops the
@@ -745,7 +757,9 @@ export class SimWorld implements SimCore<BoxFrame> {
         if (b.partId && (b.conveyorEntries || b.entry)) {
           // per-deck speeds (an accumulating bed): the part reads as running while its infeed deck (the first) runs
           const deckRun = parsed.deckSpeed === undefined ? undefined : typeof parsed.deckSpeed === 'number' ? parsed.deckSpeed : (parsed.deckSpeed[0] ?? 0)
-          bus.setConveyorSpeed(b.partId, parsed.arc ? parsed.arc.omega : deckRun !== undefined ? deckRun : sv ? sv[0] * b.fwd[0] + sv[2] * b.fwd[2] : 0)
+          // ...and so it does while that deck runs on a drive of its own
+          const infeed = parsed.deckDrives && b.deckLinks ? parsed.deckDrives[b.deckLinks[0]!] : undefined
+          bus.setConveyorSpeed(b.partId, infeed ? ownDriveSpeed(infeed, b.fwd) : parsed.arc ? parsed.arc.omega : deckRun !== undefined ? deckRun : sv ? sv[0] * b.fwd[0] + sv[2] * b.fwd[2] : 0)
         }
         // capture commanded joints/grips/lamps/subPoses (rig) for parts tracked by id; frame() carries them to the view
         if (b.partId) {
@@ -931,6 +945,7 @@ export class SimWorld implements SimCore<BoxFrame> {
     const tan = inclineRad !== 0 ? { x: Math.cos(inclineRad), y: Math.sin(inclineRad) } : undefined
     const friction = conveyorSurfaceFriction(part) // its friction param's grip, else its declared surface's
     const subPosed = subPosedLinkNames(behaviorSource)
+    const curvePoses: (DeckPose | null)[] = []
     for (const link of decks) {
       const lp = rest.get(link.name)
       if (!lp) continue
@@ -990,10 +1005,15 @@ export class SimWorld implements SimCore<BoxFrame> {
       ;(rec.conveyorEntries ??= []).push(entry)
       ;(rec.deckBodies ??= []).push(body)
       ;(rec.deckLinks ??= []).push(link.name)
+      // where it rests, for the curve its neighbours may lay it in; a deck a joint moves lies in none
+      curvePoses.push(jointDriven ? null : { c: [cx, cy, cz], q: dq, hx: he[0] })
       built.set(link.name, body)
       // a joint-driven deck is re-posed each tick by RigDriver.drive (the body centre is the link origin).
       if (jointDriven) bodies.push({ name: link.name, body, id: body.GetID() })
     }
+    // decks laid end to end along a curve turn their cargo with it (deckCurve.ts)
+    const curves = deckCurves(curvePoses)
+    if (curves.some((c) => c !== null)) rec.deckCurves = curves
     // Seed the interlock speed at 0 (stopped) so a spawner referencing this conveyor (ctx.conveyorRunning) holds
     // until the conveyor's behavior first commands a non-zero speed - a real-but-not-yet-ticked conveyor reads
     // "stopped", not "unknown" (which a dangling id reads). Overwritten each tick by tickBehaviors.
