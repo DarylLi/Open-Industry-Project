@@ -80,7 +80,9 @@ async function main() {
   mkdirSync(WORK, { recursive: true })
   await ensureEditorSources(UPLOAD_ENTRIES)
   const { strucppVersion } = await ensureDeps()
-  const [ours, editor] = [await loadOurs(), await loadEditor(UPLOAD_ENTRIES)]
+  // the editor first: loadOurs locks the realm down, and vite cannot start a server after that
+  const editor = await loadEditor(UPLOAD_ENTRIES)
+  const ours = await loadOurs()
 
   // the wiring the scene declares, and the Modbus table that follows from its addresses
   const derived = ours.modbusServerFromTags(SERVER, sceneTags(ours, CASE))

@@ -222,7 +222,9 @@ async function main() {
   // the PLC side first: a program the editor refuses is the guide's fault, and needs no app to find out
   await ensureEditorSources(UPLOAD_ENTRIES)
   await ensureDeps()
-  const [ours, editor] = [await loadOurs(), await loadEditor(UPLOAD_ENTRIES)]
+  // the editor first: loadOurs locks the realm down, and vite cannot start a server after that
+  const editor = await loadEditor(UPLOAD_ENTRIES)
+  const ours = await loadOurs()
   // step 6 cannot be set up through the Editor's screens (the guide says so), so it goes the hand-written way
   const analog = buildProgramZip(ours, editor, {
     text: withConfiguration(programs[1]),

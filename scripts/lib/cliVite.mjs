@@ -7,6 +7,10 @@ import { createServer as createViteServer } from 'vite'
 
 /** createServer with the CLI's server settings. The caller's other options (root, logLevel, appType...) pass through. */
 export function createServer(options = {}) {
+  // vite's setup assigns over a frozen Map's `set` and throws a bare TypeError (scripts/lib/cliLockdown.mjs)
+  if (Object.isFrozen(Array.prototype)) {
+    return Promise.reject(new Error('a vite server cannot start once the realm is locked down: create every server before lockDownForParts'))
+  }
   return createViteServer({
     ...options,
     server: { middlewareMode: true, hmr: false, ws: false, watch: null },

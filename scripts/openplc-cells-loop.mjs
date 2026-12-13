@@ -68,6 +68,8 @@ async function main() {
   mkdirSync(WORK, { recursive: true })
   await ensureEditorSources(UPLOAD_ENTRIES)
   const { strucppVersion } = await ensureDeps()
+  // the editor first: loadOurs locks the realm down, and vite cannot start a server after that
+  const editor = await loadEditor(UPLOAD_ENTRIES)
   const ours = await loadOurs({
     tags: '/src/core/io/controllerTag.ts',
     links: '/src/editor/controller/plcLinks.ts',
@@ -75,7 +77,6 @@ async function main() {
     prefs: '/src/editor/store/storePrefs.ts',
     ext: '/src/editor/links/externalPlc.ts',
   })
-  const editor = await loadEditor(UPLOAD_ENTRIES)
   const { tags, links, program, prefs, ext } = ours.more
 
   // this computer's settings: the program here is the default controller, and Cell2 a PLC that polls the simulator
