@@ -3,6 +3,7 @@
 // hands the beams back to the scene-level bank.
 
 import { Group, Quaternion, Vector3 } from 'three'
+import type { Matrix4 } from 'three'
 import { copyGripName } from '../../../core/parts/partPackage'
 import type { PartPackage, RigLink } from '../../../core/parts/partPackage'
 import { beamCopyOffsets } from '../../../core/rig/rigPose'
@@ -12,13 +13,53 @@ import type { BeamProbe } from '../sensor'
 import { addSensorBeam, removeSensorBeam } from '../../sensorBeamOverlay'
 import type { SensorBeam } from '../../sensorBeamOverlay'
 
-// reused per beam probe (single-threaded render loop, like sensor.ts's temps); never retained across frames
+// reused by beamAim (single-threaded render loop, like sensor.ts's temps); never retained across frames
 const _beamQ = new Quaternion()
-const _beamOrigin = new Vector3()
-const _beamDir = new Vector3()
+const _beamPos = new Vector3()
+const _beamScale = new Vector3()
 
-/** `offset`: for one ray of a row of beams (a beam link with an `array`), where it leaves from in the link's frame */
-export type BeamVisual = { name: string; link: RigLink; offset: Vector3 | null; group: Group; beam: SensorBeam; axis: Vector3; range: number; rangeParam?: string; showParam?: string; paramRange: number | null; shown: boolean; tintHit: boolean; lastDist: number }
+/**
+ * Bring a beam's world origin and direction (bv.origin, bv.dir) up to date with its link, and say whether they
+ * moved. A frozen link (a matrix-static part, viewMatrices.ts) already has a current matrixWorld, because the
+ * view re-bakes it before the probe (probeSensor's ensureFreshPose), so it is read as it stands. Any other link
+ * brings its ancestors current once. The aim is worked out again only when the world matrix differs from the
+ * one it was worked out from: a sensor that stands still is probed every running frame, and walking its
+ * ancestors twice and decomposing the matrix each time was 0.67 ms a frame at 400 sensors.
+ */
+function beamPlacement(bv: BeamVisual): boolean {
+  const g = bv.group
+  if (g.matrixAutoUpdate) g.updateWorldMatrix(true, false)
+  const e = g.matrixWorld.elements
+  const seen = bv.aimWorld
+  let same = true
+  for (let i = 0; i < 16; i++) {
+    if (seen[i] !== e[i]) {
+      same = false
+      seen[i] = e[i]!
+    }
+  }
+  if (same) return false
+  beamAim(g.matrixWorld, bv.axis, bv.offset, bv.origin, bv.dir)
+  return true
+}
+
+/**
+ * A beam's world origin (`offset`, or the frame's own origin, through `world`) and direction (`axis` turned by
+ * the rotation decompose finds in `world`, as getWorldQuaternion does).
+ */
+export function beamAim(world: Matrix4, axis: Vector3, offset: Vector3 | null, origin: Vector3, dir: Vector3): void {
+  world.decompose(_beamPos, _beamQ, _beamScale)
+  if (offset) origin.copy(offset).applyMatrix4(world)
+  else origin.copy(_beamPos)
+  dir.copy(axis).applyQuaternion(_beamQ)
+}
+
+/**
+ * `offset`: for one ray of a row of beams (a beam link with an `array`), where it leaves from in the link's frame.
+ * `origin` / `dir`: the world aim, worked out from the link's matrixWorld as it was in `aimWorld` (NaN until the
+ * first probe, and again after the offset moves). `aimDist`: the length last handed to the bank's `aim`.
+ */
+export type BeamVisual = { name: string; link: RigLink; offset: Vector3 | null; group: Group; beam: SensorBeam; axis: Vector3; range: number; rangeParam?: string; showParam?: string; paramRange: number | null; shown: boolean; tintHit: boolean; lastDist: number; origin: Vector3; dir: Vector3; aimWorld: Float64Array; aimDist: number }
 
 export function createRigBeams(geo: Extract<PartPackage['geometry'], { kind: 'rig' }>, root: Group, linkGroups: ReadonlyMap<string, Group>): { beamVisuals: BeamVisual[]; syncBeamRows: (params: RigParams) => void; probeTick: ((probe: BeamProbe) => boolean) | undefined } {
   // C-sensing beam visual: a link with a `beam` draws the same live beam line as the built-in sensors
@@ -39,7 +80,7 @@ export function createRigBeams(geo: Extract<PartPackage['geometry'], { kind: 'ri
     // shared bank instead: probeTick writes its world aim + tint below, and `root` is passed so the
     // bank can mirror the part's visibility each frame. It stays undrawn until that first probe, so an
     // unprobed thumbnail rig draws no beam. See sensorBeamOverlay.ts.
-    const visual = (name: string, offset: Vector3 | null): BeamVisual => ({ name, link, offset, group: g, beam: addSensorBeam(root), axis, range: beam.range, ...(beam.rangeParam !== undefined ? { rangeParam: beam.rangeParam } : {}), ...(beam.showParam !== undefined ? { showParam: beam.showParam } : {}), paramRange: null, shown: true, tintHit: beam.tint === 'hit', lastDist: -1 })
+    const visual = (name: string, offset: Vector3 | null): BeamVisual => ({ name, link, offset, group: g, beam: addSensorBeam(root), axis, range: beam.range, ...(beam.rangeParam !== undefined ? { rangeParam: beam.rangeParam } : {}), ...(beam.showParam !== undefined ? { showParam: beam.showParam } : {}), paramRange: null, shown: true, tintHit: beam.tint === 'hit', lastDist: -1, origin: new Vector3(), dir: new Vector3(), aimWorld: new Float64Array(16).fill(NaN), aimDist: -1 })
     // a row of beams has a visual a ray, made in syncBeamRows once the params say how many
     if (link.array && !link.array.posable) rows.push({ link, visual })
     else beamVisuals.push(visual(link.name, null))
@@ -57,6 +98,7 @@ export function createRigBeams(geo: Extract<PartPackage['geometry'], { kind: 'ri
       offsets.forEach((o, i) => {
         const bv = mine[i] ?? row.visual(copyGripName(row.link.name, i), new Vector3())
         bv.offset!.set(o[0], o[1], o[2])
+        bv.aimWorld[0] = NaN // the aim was worked out from the old offset
         if (!mine[i]) beamVisuals.push(bv)
       })
     }
@@ -71,25 +113,25 @@ export function createRigBeams(geo: Extract<PartPackage['geometry'], { kind: 'ri
         if (!root.visible) return false
         let mutated = false // whether a beam visual changed (stretch/tint) - the view's bundle activity mark
         for (const bv of beamVisuals) {
-          bv.group.getWorldPosition(_beamOrigin)
-          if (bv.offset) _beamOrigin.copy(bv.offset).applyMatrix4(bv.group.matrixWorld)
-          _beamDir.copy(bv.axis).applyQuaternion(bv.group.getWorldQuaternion(_beamQ))
-          const range = bv.paramRange ?? bv.range
           if (!bv.shown) {
             bv.beam.setShow(false)
             continue
           }
-          const hit = probe(_beamOrigin, _beamDir, range, bv.name)
+          const moved = beamPlacement(bv)
+          const range = bv.paramRange ?? bv.range
+          const hit = probe(bv.origin, bv.dir, range, bv.name)
           const dist = hit ? Math.min(hit.distance, range) : range
           // tint only on a real change, so a steady beam doesn't mark its part dirty every probe pass
           const tint = bv.tintHit ? (hit ? hit.color : BEAM_GREEN) : hit ? BEAM_RED : BEAM_GREEN
           if (bv.beam.tint(tint)) mutated = true
           bv.beam.setShow(true)
-          // World aim, rewritten every probe: the beam is an instance of the scene-level bank, so it
-          // inherits nothing from the part and must re-derive its placement whenever the part moves,
-          // not only when the hit distance changes. The beam is outside the matrix-frozen rig and
-          // outside the bundle, so these few vector ops need no poseRev bump and no per-frame re-bake.
-          bv.beam.aim(_beamOrigin, _beamDir, dist)
+          // World aim, handed to the bank whenever the link moved or the hit distance changed: the beam is an
+          // instance of the scene-level bank, so it inherits nothing from the part. The beam is outside the
+          // matrix-frozen rig and outside the bundle, so this needs no poseRev bump and no per-frame re-bake.
+          if (moved || dist !== bv.aimDist) {
+            bv.aimDist = dist
+            bv.beam.aim(bv.origin, bv.dir, dist)
+          }
           // still change-gated: `mutated` is the view's activity mark, not the transform write
           if (dist !== bv.lastDist) {
             bv.lastDist = dist
