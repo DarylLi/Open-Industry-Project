@@ -46,7 +46,7 @@ describe('catalogEntry on every first-party part', () => {
   it('carries a param desc, which is where a rule like "the run tag needs a program driving it" lives', () => {
     const spawner = entry('oip.box-spawner')
     expect(spawner.params.find((p) => p.key === 'conveyorId')?.type).toBe('partRef')
-    expect(spawner.signals.find((s) => s.name === 'runTag')?.desc).toMatch(/DRIVES/)
+    expect(spawner.signals.find((s) => s.name === 'runTag')?.desc).toMatch(/output of the attached program/)
   })
 
   it('places a belt at its tail and a roller conveyor at its centre, flowing back -> front along +X', () => {
@@ -75,9 +75,9 @@ describe('catalogEntry on every first-party part', () => {
     const brief = formatEntry(entry('oip.box-spawner'), false).join('\n')
     expect(brief).toMatch(/^oip\.box-spawner {2}Spawner/)
     expect(brief).toContain('runTag')
-    expect(brief).not.toMatch(/DRIVES/) // descs only in full
+    expect(brief).not.toMatch(/output of the attached program/) // descs only in full
     const full = formatEntry(entry('oip.box-spawner'), true).join('\n')
-    expect(full).toMatch(/DRIVES/)
+    expect(full).toMatch(/output of the attached program/)
   })
 })
 

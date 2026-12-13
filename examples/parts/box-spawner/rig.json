@@ -42,7 +42,7 @@
         },
         "offset": [
           0,
-          -0.38,
+          -0.32,
           0
         ],
         "rotation": [
@@ -63,7 +63,7 @@
       "length": 0.5,
       "width": 0.5,
       "top": 0.5,
-      "bottom": -0.46
+      "bottom": -0.4
     }
   },
   "materials": []

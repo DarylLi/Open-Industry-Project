@@ -26,9 +26,9 @@ const EXPECT = {
   'oip.chain-transfer': 0.3622,
   // legged (its stand is a `surfaceBelow` param): standHeight's default 0.3847 stands it on the floor
   'oip.diverter': 0.3847,
-  // not conveyor-mounted, same kind of bug: the spawners' origin is the spawn point, so without a declared
-  // floorY their drop cone hangs below the floor and cargo spawns under it
-  'oip.box-spawner': 0.46,
+  // not conveyor-mounted, same kind of bug: the spawners' drop cone hangs below the origin, and without a declared
+  // floorY cargo spawns under the floor. The Spawner's items appear standing on its cone's tip
+  'oip.box-spawner': 0.4,
   'oip.pallet-spawner': 0.46,
 }
 

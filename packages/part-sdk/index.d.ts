@@ -971,6 +971,10 @@ export interface PartContext<P extends ParamSchema = ParamSchema, J extends stri
         color?: [number, number, number];
         mass?: number;
         offset?: [number, number, number];
+        /** `true`: the point (the part's pose + `offset`) is where the item's underside stands, the centre of its bottom
+         *  face, whatever the product: a box, a tote, a pallet or a unit load all appear standing on it. Left out, the
+         *  point is where the item's own origin goes, as if placed there: a cargo part's centre, a unit load's underside. */
+        base?: boolean;
         /** how far the item is turned about the vertical from the part's own heading (radians, + is counter-clockwise
          *  seen from above). Left out, it lies as the part does. */
         yaw?: number;

@@ -1,9 +1,10 @@
 // Spawner — a hopper that emits a product: boxes by default, or any cargo part in the project. Demonstrates ctx.spawn
 // by product: the behavior runs its own rate timer and emits an item every 60/boxesPerMinute seconds via
 // ctx.spawn({ part, params }); the host creates that part's body at the part's pose + the given local offset, as if
-// placed. A Box takes this part's own size, colour and mass settings (the part's id is still oip.box-spawner). Cargo
-// drops at the exact spawn point (no positional scatter), so downstream handling (picks, aligned queues) sees a
-// repeatable pose. Turn sets how each item lies, and Random turn spreads that from item to item (ctx.spawn `yaw`):
+// placed. A Box takes this part's own size, colour and mass settings (the part's id is still oip.box-spawner). Every
+// item, whatever the product, appears with its underside DROP below the origin (ctx.spawn `base`), at the tip of the
+// drop cone, so the cone set on a deck or the floor is an item standing on it. Cargo drops at the exact spawn point
+// (no positional scatter), so downstream handling (picks, aligned queues) sees a repeatable pose. Turn sets how each item lies, and Random turn spreads that from item to item (ctx.spawn `yaw`):
 // the untidy feed a squaring bed, a length check or a jam timer is tested against. A pilot "Use" toggles the feed (a runtime latch, so it resets on stop/reload). Optionally gated by
 // a conveyor interlock (conveyorId → ctx.conveyorRunning) or a PLC run tag.
 //
@@ -23,6 +24,9 @@
 // - On each enable: a magazine, COMMANDED. Every enable re-arms it and it drops at once, then paces while the gate
 //   stays open. That is what makes a command pulse shorter than one period dispense exactly one item, every time.
 //   Carry the countdown across the hold instead and only the first pulse ever dispenses.
+
+// how far below the origin an item's underside appears: the tip of the rig's drop cone
+const DROP = 0.4
 
 // random-size range, full box dimensions (m)
 const SIZE_MIN = [0.4, 0.3, 0.3]
@@ -99,7 +103,7 @@ definePart({
   params: {
     boxesPerMinute: { type: 'number', unit: '/min', default: 45, min: 0, max: 1000, step: 0.1, label: 'Feed rate', desc: 'Items per minute. A rate under 1 feeds a slow line: 0.6 is one item every 100 s. 0 halts the feed without pausing the part, so the timer restarts cleanly when you raise it again.' },
     fixedRate: { type: 'boolean', default: true, label: 'Fixed rate (off = ±50% jitter)', desc: 'On, items arrive on an exact metronome. Off, each gap is randomised between half and one-and-a-half times the nominal period, which is what an untidy real feed looks like downstream.' },
-    product: { type: 'string', product: true, settings: 'productSettings', default: 'oip.box', label: 'Product', desc: 'The cargo part every item is, from the parts in the project: dropped as if placed, with its own size, colour, mass and product attributes. An item appears with its centre 0.2 m below the origin of the spawner, so place the spawner with that point above the conveyor. A Unit Load is a loaded pallet, and it appears with the underside of the pallet there. Its settings show below it. A Box takes the size, colour and mass under Box instead.' },
+    product: { type: 'string', product: true, settings: 'productSettings', default: 'oip.box', label: 'Product', desc: 'The cargo part every item is, from the parts in the project: dropped as if placed, with its own size, colour, mass and product attributes. Every item appears with its underside 0.4 m below the origin of the spawner, at the tip of the drop cone, whatever the product (for a Unit Load, the underside of its pallet). Set the cone tip on the conveyor, or above it, and the item lands standing on it. Its settings show below it. A Box takes the size, colour and mass under Box instead.' },
     productSettings: { type: 'string', hidden: true, default: '', label: 'Product settings', desc: 'Settings of the chosen product, as JSON. Edited under Product.' },
     boxColor: { type: 'color', default: '#ffffff', label: 'Box color', group: 'Box', visibleWhen: { param: 'product', is: 'oip.box' }, desc: 'Tint for every spawned box. Ignored once the cycle list below is non-empty.' },
     boxColors: { type: 'color', list: true, default: '', label: 'Colors (cycle)', desc: 'Colors handed out one per item, in order, overriding the colour of the product (or the Box color). Useful for telling sorted lanes apart at a glance. Leave empty to use the single colour.' },
@@ -110,7 +114,7 @@ definePart({
     width: { type: 'number', default: 0.4, min: 0.1, step: 0.05, label: 'Box width (m)', group: 'Box', visibleWhen: { param: 'product', is: 'oip.box' }, desc: 'Extent along local Z of each spawned box. Ignored while Random size is on.' },
     height: { type: 'number', default: 0.4, min: 0.1, step: 0.05, label: 'Box height (m)', group: 'Box', visibleWhen: { param: 'product', is: 'oip.box' }, desc: 'Extent along local Y of each spawned box. Ignored while Random size is on.' },
     randomSize: { type: 'boolean', default: false, label: 'Random size', group: 'Box', visibleWhen: { param: 'product', is: 'oip.box' }, desc: 'Give each box a random size and IGNORE the three dimensions above. The random range is fixed by the part (0.4-0.8 long, 0.3-0.5 high, 0.3-0.5 wide), not derived from them.' },
-    mass: { type: 'number', default: 10, min: 0.5, max: 2000, step: 0.5, label: 'Mass (kg)', group: 'Box', visibleWhen: { param: 'product', is: 'oip.box' }, desc: 'Mass given to every spawned box, whatever its size.' },
+    mass: { type: 'number', default: 10, min: 0.01, max: 2000, step: 0.1, label: 'Mass (kg)', group: 'Box', visibleWhen: { param: 'product', is: 'oip.box' }, desc: 'Mass given to every spawned box, whatever its size.' },
     turn: { type: 'number', unit: '°', default: 0, min: -180, max: 180, step: 1, label: 'Turn', desc: 'How far each item is turned about the vertical from the way the spawner faces, positive counter-clockwise seen from above. 90 drops a box crosswise.' },
     turnSpread: { type: 'number', unit: '°', default: 0, min: 0, max: 180, step: 5, label: 'Random turn (±)', desc: 'Turn each item a random amount up to this far either side of Turn. 0 drops every item the same way. 15 is an untidy feed for a squaring bed or a length check; 180 is any way round, as parcels tipped from a chute lie.' },
     disable: { type: 'boolean', default: false, label: 'Paused', desc: 'Stop spawning entirely. Use (C, or E while walking) is a separate hand stop: it pauses and resumes the feed during a run without changing this setting, and is cleared when the run stops.' },
@@ -121,7 +125,7 @@ definePart({
     },
     keepSpacing: { type: 'boolean', default: false, visibleWhen: { param: 'release', is: 'interval' }, label: 'Keep spacing while held', desc: 'Hold the interval while the feed is held instead of letting it run down, so boxes dropped onto a conveyor that stops with this spawner (give both the same run tag) stay one pitch apart however often the pair stops.' },
     conveyorId: { type: 'partRef', default: '', label: 'Pause when conveyor stopped', desc: 'Interlock: while the named conveyor is stopped, this spawner holds. Wire that conveyor to the PLC and the feed gates itself, with no tag of its own.' },
-    runTag: { type: 'tag', dir: 'in', stType: 'BOOL', onlyWhenDriven: true, default: '', label: 'Run tag (spawn only while true)', group: 'Comms', desc: 'Gate the feed from the program. Note this only takes over once a program actually DRIVES the tag - until then the spawner keeps running, so a merely-declared tag is not a stopped feed.' },
+    runTag: { type: 'tag', dir: 'in', stType: 'BOOL', onlyWhenDriven: true, default: '', label: 'Run tag (spawn only while true)', group: 'Comms', desc: 'Gate the feed from the program. A tag that is an output of the attached program holds the feed from the first step of the run until the program sets it TRUE. A tag no program outputs gates nothing: the spawner keeps running, so a merely-named tag is not a stopped feed.' },
     countTag: { type: 'tag', dir: 'out', stType: 'DINT', default: '', label: 'Spawned count tag', group: 'Comms', desc: 'Running total of boxes this spawner has dispensed. Subtract the despawner counts to get the work in progress.' },
   },
   step(ctx) {
@@ -179,10 +183,10 @@ definePart({
       if (p.product === 'oip.box') {
         const rnd = (i) => SIZE_MIN[i] + ctx.rng() * (SIZE_MAX[i] - SIZE_MIN[i])
         const size = p.randomSize ? [rnd(0), rnd(1), rnd(2)] : [p.length, p.height, p.width]
-        ctx.spawn({ part: 'oip.box', params: { length: size[0], height: size[1], width: size[2] }, color: color, mass: p.mass, offset: [0, -0.2, 0], ...yaw, ...(marks ? { marks } : {}) })
+        ctx.spawn({ part: 'oip.box', params: { length: size[0], height: size[1], width: size[2] }, color: color, mass: p.mass, offset: [0, -DROP, 0], base: true, ...yaw, ...(marks ? { marks } : {}) })
       } else if (p.product) {
         // any other product drops as itself, with its settings from the Inspector; a colour only from the cycle list
-        ctx.spawn({ part: p.product, params: settingsOf(p.productSettings), ...(color ? { color } : {}), offset: [0, -0.2, 0], ...yaw, ...(marks ? { marks } : {}) })
+        ctx.spawn({ part: p.product, params: settingsOf(p.productSettings), ...(color ? { color } : {}), offset: [0, -DROP, 0], base: true, ...yaw, ...(marks ? { marks } : {}) })
       } else {
         continue // no product: the feed paces on and drops nothing
       }

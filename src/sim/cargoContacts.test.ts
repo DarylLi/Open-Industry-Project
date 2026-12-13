@@ -122,8 +122,8 @@ describe('cargo contacts', () => {
   })
 
   it('reports a body a part spawns inside a deck, with how deep, and nothing for one spawned clear of it', () => {
-    // a spawner whose item's centre lands 0.2 m below it, as the box spawner's does: a 0.4 m case from a spawner
-    // 0.3 m over the deck top starts with its underside 0.1 m into the deck
+    // a spawner whose item's centre lands 0.2 m below it: a 0.4 m case from a spawner 0.3 m over the deck top starts
+    // with its underside 0.1 m into the deck
     const spawner = buildPackage(
       { id: 'acme.drop', name: 'Drop', geometry: { kind: 'rig', links: [{ name: 'head', shape: { kind: 'box', size: [0.05, 0.05, 0.05] }, offset: [0, 0.3, 0] }], joints: [], bounds: { length: 0.2, width: 0.2, top: 0.33 } } },
       "let done = false; definePart({ step(ctx) { if (!done) { done = true; ctx.spawn({ offset: [0, -0.2, 0], size: [0.4, 0.4, 0.4] }) } } })",

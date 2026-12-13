@@ -6,6 +6,7 @@ import { CARGO_CAP_LOAD_BASE, CARGO_KIND_BOX, CARGO_KIND_PALLET, CARGO_KIND_TOTE
 import type { FrameDressing } from '../core/frame'
 import { aabbOverlap, assemblyMarks, becomesLocal, bodyAabb, composePose, isAssembled, openSlots, reachesSlot, slotLocal, slotTarget, slotWorld } from '../core/cargoAssembly'
 import type { Pose } from '../core/cargoAssembly'
+import { cargoPiecesBounds } from '../core/cargoBody'
 import { fitLoad, wrapAnchor } from '../core/cargoWrap'
 import type { WrapBody } from '../core/cargoWrap'
 import type { AssemblySlot, CargoMarkValue } from '../core/parts/partPackage'
@@ -40,6 +41,8 @@ export interface SpawnRequest {
   yaw?: number
   /** facts the item starts with (ctx.spawn `marks`) */
   marks?: Record<string, CargoMarkValue>
+  /** the point is where the item's underside stands, whatever the product (ctx.spawn `base`) */
+  base?: true
 }
 
 export class CargoFlow {
@@ -607,7 +610,7 @@ export class CargoFlow {
   // C-spawn: create a dynamic cargo body per request at the part's world pose + its yaw-rotated local offset.
   // `part` makes that product (spawnProduct); without it, `kind:'pallet'` makes a pallet (its footprint from `size`,
   // snapped to a standard one; its own friction/kind), `kind:'tote'` a tote (its size snapped to a standard one); else
-  // a box.
+  // a box. With `base` the point is the item's underside, so a box-shaped body is raised by its half height.
   fulfillSpawns(b: BehaviorRecord, spawns: SpawnRequest[]): void {
     const fx = b.fwd[0]
     const fz = b.fwd[2] // part yaw from forward = [cosθ, 0, -sinθ]
@@ -618,6 +621,7 @@ export class CargoFlow {
       const wx = b.pos[0] + off[0] * fx - off[2] * fz
       const wy = b.pos[1] + off[1]
       const wz = b.pos[2] + off[0] * fz + off[2] * fx
+      const lift = (hy: number): number => (s.base ? hy : 0)
       const before = this.boxes.length
       if (s.part !== undefined) {
         this.spawnProduct(b, s, wx, wy, wz, yaw)
@@ -626,13 +630,13 @@ export class CargoFlow {
         // no colour = untinted, like the box branch below and like an authored oip.pallet. The tint
         // multiplies the pallet wood model, so a brown default would make an uncoloured spawn darker
         // than every hand-placed pallet next to it.
-        this.cargo.createDynamicBox(wx, wy, wz, sz[0] / 2, sz[1] / 2, sz[2] / 2, yaw, s.mass ?? 25, PALLET_FRICTION, CARGO_KIND_PALLET, null, s.color ?? [1, 1, 1], kindOwn(CARGO_KIND_PALLET, sz))
+        this.cargo.createDynamicBox(wx, wy + lift(sz[1] / 2), wz, sz[0] / 2, sz[1] / 2, sz[2] / 2, yaw, s.mass ?? 25, PALLET_FRICTION, CARGO_KIND_PALLET, null, s.color ?? [1, 1, 1], kindOwn(CARGO_KIND_PALLET, sz))
       } else if (s.kind === 'tote') {
         const sz = toteSizeOf(s.size)
-        this.cargo.createDynamicBox(wx, wy, wz, sz[0] / 2, sz[1] / 2, sz[2] / 2, yaw, s.mass ?? TOTE_MASS, TOTE_FRICTION, CARGO_KIND_TOTE, null, s.color ?? [1, 1, 1], kindOwn(CARGO_KIND_TOTE, sz))
+        this.cargo.createDynamicBox(wx, wy + lift(sz[1] / 2), wz, sz[0] / 2, sz[1] / 2, sz[2] / 2, yaw, s.mass ?? TOTE_MASS, TOTE_FRICTION, CARGO_KIND_TOTE, null, s.color ?? [1, 1, 1], kindOwn(CARGO_KIND_TOTE, sz))
       } else {
         const size = s.size ?? [0.6, 0.4, 0.4]
-        this.cargo.createDynamicBox(wx, wy, wz, size[0] / 2, size[1] / 2, size[2] / 2, yaw, s.mass ?? BOX_MASS, BOX_FRICTION, CARGO_KIND_BOX, null, s.color ?? [1, 1, 1], kindOwn(CARGO_KIND_BOX, size)) // (SimWorld.spawnBoxAt's defaults)
+        this.cargo.createDynamicBox(wx, wy + lift(size[1] / 2), wz, size[0] / 2, size[1] / 2, size[2] / 2, yaw, s.mass ?? BOX_MASS, BOX_FRICTION, CARGO_KIND_BOX, null, s.color ?? [1, 1, 1], kindOwn(CARGO_KIND_BOX, size)) // (SimWorld.spawnBoxAt's defaults)
       }
       // the facts it starts with, over the attributes a product starts with (and checked against their types)
       // A spawned unit load is several rows: joined, they share one set of marks, and loose, each piece is marked.
@@ -673,7 +677,10 @@ export class CargoFlow {
     const color = s.color ?? hexToRgb(view.color)
     // a part with its own body spawns as its own shape (core/cargoBody.ts), with the friction it declares
     const own = view.body ? { key: view.body.key, pieces: view.body.pieces, product: pkg.id, params: view.body.params } : { key: cargoRefKey(pkg.id, params), product: pkg.id, params }
-    const id = this.cargo.createDynamicBox(x, y, z, hx, hy, hz, yaw, s.mass ?? view.mass, view.body?.friction ?? cargoFriction(view.kind), view.kind, null, color, own, view.caps)
+    // with `base` the point is the underside: a box-shaped body is centred on its origin, a part's own body stands
+    // its lowest piece that far below its origin
+    const lift = s.base ? (view.body ? -(cargoPiecesBounds(view.body.pieces)?.min[1] ?? -hy) : hy) : 0
+    const id = this.cargo.createDynamicBox(x, y + lift, z, hx, hy, hz, yaw, s.mass ?? view.mass, view.body?.friction ?? cargoFriction(view.kind), view.kind, null, color, own, view.caps)
     const born = id >= 0 ? this.boxes[this.boxes.length - 1] : undefined
     if (!born) return
     born.product = pkg.id

@@ -10,7 +10,7 @@ definePart({
     length: { type: 'number', default: 0.6, min: 0.1, step: 0.05, label: 'Length (m)', handle: { kind: 'face', axis: 'x' }, desc: 'Extent along local X. Drives the collision body as well as the visual, and the box is centred on its origin.' },
     width: { type: 'number', default: 0.4, min: 0.1, step: 0.05, label: 'Width (m)', handle: { kind: 'face', axis: 'z' }, desc: 'Extent along local Z. Drives the collision body as well as the visual.' },
     height: { type: 'number', default: 0.4, min: 0.1, step: 0.05, label: 'Height (m)', handle: { kind: 'face', axis: 'y' }, desc: 'Extent along local Y. Drives the collision body as well as the visual.' },
-    mass: { type: 'number', default: 10, min: 0.5, max: 2000, step: 0.5, label: 'Mass (kg)', desc: 'Physical mass, up to a full pallet load. Heavier cargo is harder for a conveyor to accelerate and pushes lighter cargo out of the way.' },
+    mass: { type: 'number', default: 10, min: 0.01, max: 2000, step: 0.1, label: 'Mass (kg)', desc: 'Physical mass, up to a full pallet load. Heavier cargo is harder for a conveyor to accelerate and pushes lighter cargo out of the way.' },
     color: { type: 'color', default: '#ffffff', label: 'Color', desc: 'Tint over the cardboard texture. White leaves it untinted.' },
   },
   react() {

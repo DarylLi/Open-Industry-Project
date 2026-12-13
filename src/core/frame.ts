@@ -219,7 +219,7 @@ export const UNIT_LAYER: readonly { dx: number; dz: number; turned: boolean }[] 
 export const UNIT_CASE: readonly [number, number, number] = [0.6, 0.4, 0.4]
 /** the pallet a load stacks on weighs this (the pallet part's default mass, kg), and no case less than the box part's least */
 const UNIT_PALLET_MASS = 20
-const UNIT_CASE_MIN_MASS = 0.5
+const UNIT_CASE_MIN_MASS = 0.01
 /** 1.2 m of case on a 1.22 m pallet: the load stands 13 mm off the pallet centre in x */
 const UNIT_LOAD_DX = 0.013
 /** the layer on a 1200 x 800 mm pallet: four cases laid straight, two by two, 1.2 x 0.8 of case */

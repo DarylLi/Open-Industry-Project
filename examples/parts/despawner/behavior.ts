@@ -11,9 +11,9 @@ let ageSum = 0 // summed age of everything removed, sim seconds
 
 definePart({
   params: {
-    length: { type: 'number', default: 2, min: 0.2, max: 4, step: 0.1, label: 'Length (m)', desc: 'Local X extent of the volume that removes cargo. Cargo vanishes as soon as it is inside, so cover the full lane width or things slip past the edge.' },
-    width: { type: 'number', default: 2, min: 0.2, max: 4, step: 0.1, label: 'Width (m)', desc: 'Local Z extent of the volume that removes cargo.' },
-    height: { type: 'number', default: 1, min: 0.2, max: 4, step: 0.1, label: 'Height (m)', desc: 'Local Y extent of the volume that removes cargo.' },
+    length: { type: 'number', default: 2, min: 0.05, max: 4, step: 0.05, label: 'Length (m)', desc: 'Local X extent of the volume that removes cargo. An item is removed on the first step its centre is inside, so the volume may be smaller than the item: cover the path its centre takes. It is looked at once a step, so it must be longer than an item travels in one step: at 60 steps a second, 0.05 m takes cargo moving up to 3 m/s.' },
+    width: { type: 'number', default: 2, min: 0.05, max: 4, step: 0.05, label: 'Width (m)', desc: 'Local Z extent of the volume that removes cargo.' },
+    height: { type: 'number', default: 1, min: 0.05, max: 4, step: 0.05, label: 'Height (m)', desc: 'Local Y extent of the volume that removes cargo.' },
     countOnly: { type: 'string', product: true, default: '', label: 'Count only', desc: 'Count just this product, so a tote carrying a case counts once and a unit load counts as one load, not as its pallet and each case. Everything in the mouth is still removed. (none) counts every body that goes in.' },
     showReadout: { type: 'boolean', default: false, label: 'Show readout', desc: 'Show the count, rate and cycle time on a plate above the volume. A viewing aid only: the displays and tags publish the same numbers either way.' },
     countTag: { type: 'tag', dir: 'out', stType: 'INT', default: '', label: 'Throughput count tag', group: 'Comms', desc: 'Running total of what this despawner has removed, published for the program to read: every body, so a pallet with 16 cases on it adds 17, or just the product Count only names. It only ever climbs, so take differences over time to get a rate.' },

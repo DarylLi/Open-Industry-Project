@@ -50,18 +50,26 @@ describe('mounted-equipment rigs rest on the floor, not through it (bounds.floor
     expect(rested[1]).toBeGreaterThan(0)
   })
 
-  it('box + pallet spawner: floorY seats the drop cone on the floor (origin = the spawn point)', () => {
-    // not conveyor-mounted, same kind of bug: the origin is the spawn point, so the cue cube's lower half and
-    // the whole drop cone hang below it, and without floorY cargo (spawn offset −0.2) would leave under the floor.
-    for (const id of ['oip.box-spawner', 'oip.pallet-spawner']) {
-      registerRig(id)
-      const p = part(id, {})
-      expect(partFootprint(p).y0).toBeCloseTo(-0.46, 6) // drop-cone base: −0.38 − 0.16/2
-      const y = restOnSurface(p, FLOOR.point, FLOOR.normal)[1]
-      expect(y).toBeCloseTo(0.46, 9)
-      expect(y - 0.2).toBeGreaterThan(0) // the spawn point itself clears the floor
-      clearPackages()
-    }
+  it('spawner: floorY seats the drop cone\'s tip on the floor, where an item\'s underside appears', () => {
+    // not conveyor-mounted, same kind of bug: the cue cube's lower half and the whole drop cone hang below the origin.
+    // Every item appears with its underside at the cone's tip (0.4 m below the origin), so set on the floor an item
+    // appears standing on it.
+    registerRig('oip.box-spawner')
+    const p = part('oip.box-spawner', {})
+    expect(partFootprint(p).y0).toBeCloseTo(-0.4, 6) // drop-cone tip: −0.32 − 0.16/2
+    expect(restOnSurface(p, FLOOR.point, FLOOR.normal)[1]).toBeCloseTo(0.4, 9)
+    clearPackages()
+  })
+
+  it('pallet spawner: floorY seats the drop cone on the floor (origin = the spawn point)', () => {
+    // its cargo's spawn offset is −0.2, which then clears the floor
+    registerRig('oip.pallet-spawner')
+    const p = part('oip.pallet-spawner', {})
+    expect(partFootprint(p).y0).toBeCloseTo(-0.46, 6) // drop-cone base: −0.38 − 0.16/2
+    const y = restOnSurface(p, FLOOR.point, FLOOR.normal)[1]
+    expect(y).toBeCloseTo(0.46, 9)
+    expect(y - 0.2).toBeGreaterThan(0)
+    clearPackages()
   })
 
   it('chain transfer: floorY seats the chain-lane underside on the floor', () => {
