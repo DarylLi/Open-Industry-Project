@@ -1456,6 +1456,9 @@ export type AssemblyMode = 'fixed' | 'loose'
  *   catch a long piece from most of its length away; this says how near it has to be put. Absent = no limit.
  * - `maxTurn`: the most the piece may be turned from its assembled orientation and still be caught (degrees, about
  *   any axis). Absent = any way round, which suits a piece that fits more than one way (a fuse, a washer).
+ * - `symmetry`: the piece fits again when turned this many degrees about the slot's up axis (180 for a box-shaped
+ *   pack that goes in either way round, 90 for a square one). It is caught, judged against `maxTurn` and seated at
+ *   the nearest of those turns. Absent = one way round. Divides 360.
  * - `hold`: this is a fixture's slot: what is put here is held, not made part of the product (see AssemblyDecl).
  */
 export interface AssemblySlot {
@@ -1467,6 +1470,7 @@ export interface AssemblySlot {
   after?: string[]
   reach?: number
   maxTurn?: number
+  symmetry?: number
   hold?: boolean
 }
 

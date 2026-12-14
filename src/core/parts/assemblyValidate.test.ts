@@ -37,6 +37,9 @@ describe('an assembly declaration', () => {
     expect(fields({ slots: [{ name: 'a', part: '', at: [0, 0] }] })).toEqual(['assembly.slots[0].part', 'assembly.slots[0].at'])
     expect(fields({ slots: [slot('a', { quat: [0, 0, 0, 2] })] })).toEqual(['assembly.slots[0].quat'])
     expect(fields({ slots: [slot('a', { tolerance: -1, reach: 0, maxTurn: 181, hold: 'yes' })] })).toEqual(['assembly.slots[0].tolerance', 'assembly.slots[0].reach', 'assembly.slots[0].maxTurn', 'assembly.slots[0].hold'])
+    expect(fields({ slots: [slot('a', { symmetry: 100 })] })).toEqual(['assembly.slots[0].symmetry'])
+    expect(fields({ slots: [slot('a', { symmetry: 360 })] })).toEqual(['assembly.slots[0].symmetry'])
+    expect(fields({ slots: [slot('a', { symmetry: 180 }), slot('b', { symmetry: 90 })] })).toEqual([])
   })
 
   it('refuses an order that names no other slot, or that comes back to itself', () => {

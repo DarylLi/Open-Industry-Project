@@ -2451,7 +2451,7 @@
       ]
     },
     "AssemblySlot": {
-      "description": "One component's place in an {@link AssemblyDecl}.\n\n- `name`: what the slot is called, unique in the assembly; also the mark that says it is filled.\n- `part`: the package id of the cargo part that goes here.\n- `at`: where that part's centre sits, in the base's own frame (m; a cargo part's origin is its centre).\n- `quat`: how it is turned there, a quaternion (x, y, z, w) in the base's frame. Absent = as the base.\n- `tolerance`: how far outside its assembled bounding box a piece is still caught (m, each side). Default\n  {@link ASSEMBLY_TOLERANCE}.\n- `after`: slots that must be filled first (an assembly sequence). Absent = any time.\n- `reach`: the furthest the piece's centre may be from its place and still be caught (m). Overlapping boxes alone\n  catch a long piece from most of its length away; this says how near it has to be put. Absent = no limit.\n- `maxTurn`: the most the piece may be turned from its assembled orientation and still be caught (degrees, about\n  any axis). Absent = any way round, which suits a piece that fits more than one way (a fuse, a washer).\n- `hold`: this is a fixture's slot: what is put here is held, not made part of the product (see AssemblyDecl).",
+      "description": "One component's place in an {@link AssemblyDecl}.\n\n- `name`: what the slot is called, unique in the assembly; also the mark that says it is filled.\n- `part`: the package id of the cargo part that goes here.\n- `at`: where that part's centre sits, in the base's own frame (m; a cargo part's origin is its centre).\n- `quat`: how it is turned there, a quaternion (x, y, z, w) in the base's frame. Absent = as the base.\n- `tolerance`: how far outside its assembled bounding box a piece is still caught (m, each side). Default\n  {@link ASSEMBLY_TOLERANCE}.\n- `after`: slots that must be filled first (an assembly sequence). Absent = any time.\n- `reach`: the furthest the piece's centre may be from its place and still be caught (m). Overlapping boxes alone\n  catch a long piece from most of its length away; this says how near it has to be put. Absent = no limit.\n- `maxTurn`: the most the piece may be turned from its assembled orientation and still be caught (degrees, about\n  any axis). Absent = any way round, which suits a piece that fits more than one way (a fuse, a washer).\n- `symmetry`: the piece fits again when turned this many degrees about the slot's up axis (180 for a box-shaped\n  pack that goes in either way round, 90 for a square one). It is caught, judged against `maxTurn` and seated at\n  the nearest of those turns. Absent = one way round. Divides 360.\n- `hold`: this is a fixture's slot: what is put here is held, not made part of the product (see AssemblyDecl).",
       "type": "object",
       "properties": {
         "name": {
@@ -2479,6 +2479,9 @@
           "type": "number"
         },
         "maxTurn": {
+          "type": "number"
+        },
+        "symmetry": {
           "type": "number"
         },
         "hold": {

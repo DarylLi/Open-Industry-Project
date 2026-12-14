@@ -206,7 +206,7 @@ function validateAssembly(p: Record<string, unknown> | undefined, problems: Pack
   const a = p?.assembly as { slots?: unknown; mode?: unknown; product?: unknown; becomes?: unknown } | undefined
   if (a === undefined) return
   if (!a || typeof a !== 'object' || !Array.isArray(a.slots)) {
-    problems.push({ field: 'assembly', message: 'assembly must be an object: { slots: [{ name, part, at, quat?, tolerance?, after?, reach?, maxTurn? }] }' })
+    problems.push({ field: 'assembly', message: 'assembly must be an object: { slots: [{ name, part, at, quat?, tolerance?, after?, reach?, maxTurn?, symmetry? }] }' })
     return
   }
   const geo = p?.geometry as { kind?: unknown } | undefined
@@ -219,7 +219,7 @@ function validateAssembly(p: Record<string, unknown> | undefined, problems: Pack
   const after = new Map<string, string[]>()
   a.slots.forEach((s: unknown, i: number) => {
     const at = `assembly.slots[${i}]`
-    const x = s as { name?: unknown; part?: unknown; at?: unknown; quat?: unknown; tolerance?: unknown; after?: unknown; reach?: unknown; maxTurn?: unknown; hold?: unknown } | null
+    const x = s as { name?: unknown; part?: unknown; at?: unknown; quat?: unknown; tolerance?: unknown; after?: unknown; reach?: unknown; maxTurn?: unknown; symmetry?: unknown; hold?: unknown } | null
     if (!x || typeof x !== 'object') {
       problems.push({ field: at, message: 'a slot is an object: { name, part, at }' })
       return
@@ -234,6 +234,9 @@ function validateAssembly(p: Record<string, unknown> | undefined, problems: Pack
     if (x.tolerance !== undefined && !(typeof x.tolerance === 'number' && Number.isFinite(x.tolerance) && x.tolerance >= 0)) problems.push({ field: `${at}.tolerance`, message: 'tolerance must be a number >= 0 (m)' })
     if (x.reach !== undefined && !(typeof x.reach === 'number' && Number.isFinite(x.reach) && x.reach > 0)) problems.push({ field: `${at}.reach`, message: 'reach must be a number > 0 (m)' })
     if (x.maxTurn !== undefined && !(typeof x.maxTurn === 'number' && Number.isFinite(x.maxTurn) && x.maxTurn >= 0 && x.maxTurn <= 180)) problems.push({ field: `${at}.maxTurn`, message: 'maxTurn must be a number from 0 to 180 (degrees)' })
+    if (x.symmetry !== undefined && !(typeof x.symmetry === 'number' && x.symmetry > 0 && x.symmetry < 360 && Math.abs(360 / x.symmetry - Math.round(360 / x.symmetry)) < 1e-6)) {
+      problems.push({ field: `${at}.symmetry`, message: 'symmetry must be a turn in degrees that divides 360, such as 180 or 90' })
+    }
     if (x.hold !== undefined && typeof x.hold !== 'boolean') problems.push({ field: `${at}.hold`, message: 'hold must be true or false' })
     if (x.after !== undefined) {
       if (!Array.isArray(x.after) || !x.after.every((n) => typeof n === 'string')) problems.push({ field: `${at}.after`, message: 'after must list slot names' })

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { AssemblySlot } from './parts/partPackage'
-import { aabbOverlap, bodyAabb, openSlots, reachesSlot, slotWorld, turnBetween } from './cargoAssembly'
+import { aabbOverlap, bodyAabb, openSlots, reachesSlot, slotFacing, slotWorld, turnBetween } from './cargoAssembly'
 import { qFromAxisAngle } from './rig/rigPose'
 import type { Quat, Vec3 } from './rig/rigPose'
 
@@ -43,6 +43,20 @@ describe('reaching an assembly slot', () => {
     expect(reachesSlot([0, 0, 0], I, { ...slot, maxTurn: 20 }, [0, 0.012, 0], yaw(8), HALF)).toBe(true)
     // the turn is measured against the slot on the base as it stands, so a base turned with the piece still takes it
     expect(reachesSlot([0, 0, 0], yaw(90), { ...slot, maxTurn: 20 }, [0, 0.012, 0], yaw(95), HALF)).toBe(true)
+  })
+
+  it('takes a piece the other way round in a slot with a symmetry, and seats it at the nearest turn', () => {
+    const either: AssemblySlot = { ...slot, maxTurn: 20, symmetry: 180 }
+    // a pack set in turned 185 deg fits as well as one set in square
+    expect(reachesSlot([0, 0, 0], I, { ...slot, maxTurn: 20 }, [0, 0.012, 0], yaw(185), HALF)).toBe(false)
+    const fit = slotFacing(I, either, yaw(185))
+    expect(reachesSlot([0, 0, 0], I, fit, [0, 0.012, 0], yaw(185), HALF)).toBe(true)
+    expect(turnBetween(slotWorld([0, 0, 0], I, fit).q, yaw(180))).toBeCloseTo(0, 6)
+    // a quarter turn is not one of its ways round
+    expect(reachesSlot([0, 0, 0], I, slotFacing(I, either, yaw(90)), [0, 0.012, 0], yaw(90), HALF)).toBe(false)
+    // set in near square, it stays the slot as declared, and a base turned with the piece is taken the same way
+    expect(slotFacing(I, either, yaw(5))).toBe(either)
+    expect(turnBetween(slotWorld([0, 0, 0], yaw(90), slotFacing(yaw(90), either, yaw(268))).q, yaw(270))).toBeCloseTo(0, 6)
   })
 
   it('opens a slot once the ones it comes after are filled', () => {

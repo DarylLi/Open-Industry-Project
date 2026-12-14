@@ -60,6 +60,29 @@ export function slotTarget(basePos: Vec3, baseQuat: Quat, slot: AssemblySlot, ha
   return bodyAabb(w.p, w.q, half, slot.tolerance ?? ASSEMBLY_TOLERANCE)
 }
 
+/**
+ * `slot` turned to the way round of it nearest a piece turned `quat`, for a base turned `baseQuat`. A slot with a
+ * `symmetry` takes a piece turned by any multiple of it about the slot's own up axis as the same fit, so the piece is
+ * judged against, and seated at, the nearest of those turns. A slot without one is returned as it is.
+ */
+export function slotFacing(baseQuat: Quat, slot: AssemblySlot, quat: Quat): AssemblySlot {
+  const step = slot.symmetry
+  if (step === undefined) return slot
+  const own = slotLocal(slot).q
+  let best = slot
+  let least = turnBetween(qMul(baseQuat, own), quat)
+  for (let k = 1; k * step < 360 - 1e-6; k++) {
+    const a = (k * step * Math.PI) / 360
+    const q = qMul(own, [0, Math.sin(a), 0, Math.cos(a)])
+    const turn = turnBetween(qMul(baseQuat, q), quat)
+    if (turn < least - 1e-9) {
+      least = turn
+      best = { ...slot, quat: [q[0], q[1], q[2], q[3]] }
+    }
+  }
+  return best
+}
+
 /** the angle between two orientations, degrees (0 to 180) */
 export function turnBetween(a: Quat, b: Quat): number {
   const w = Math.abs(qMul(qConjugate(a), b)[3])
@@ -68,7 +91,8 @@ export function turnBetween(a: Quat, b: Quat): number {
 
 /**
  * Whether a piece of half extents `half` at `pos` / `quat` has reached `slot` on a base at `basePos` / `baseQuat`:
- * its box overlaps the slot's, and it is within the slot's `reach` and `maxTurn` where the slot sets them.
+ * its box overlaps the slot's, and it is within the slot's `reach` and `maxTurn` where the slot sets them. Pass the
+ * slot as {@link slotFacing} turns it, so a slot with a `symmetry` is judged the way round the piece comes.
  */
 export function reachesSlot(basePos: Vec3, baseQuat: Quat, slot: AssemblySlot, pos: Vec3, quat: Quat, half: Vec3): boolean {
   const w = slotWorld(basePos, baseQuat, slot)

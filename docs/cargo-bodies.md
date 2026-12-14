@@ -123,7 +123,9 @@ A product put together from cargo, one piece a station. A cargo part declares `a
 - **Reaching a slot** (core/cargoAssembly.ts `reachesSlot`): the piece's world-axis bounding box overlaps the slot's,
   which is the piece's box at its assembled pose grown by `tolerance` (3 mm unless the slot says). Overlap alone
   catches a long piece from most of its length away and any way round. `reach` limits how far its centre may be
-  from its place, and `maxTurn` how far it may be turned.
+  from its place, and `maxTurn` how far it may be turned. A piece that fits more than one way round sets `symmetry`,
+  the turn about the slot's up axis it fits again after (180 for a box-shaped pack, 90 for a square one): it is
+  judged against, and seated at, the nearest of those turns.
 - **The snap** (sim/cargoFlow.ts `snapAssemblies`, once a step after the grippers): the piece is put exactly in the
   slot and becomes one rigid body with the base and everything on it, a unit load with the base as its anchor
   (sim/cargoRegistry.ts `seatRow`). A piece something holds is left alone, so one in a gripper snaps when the gripper

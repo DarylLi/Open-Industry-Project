@@ -4,7 +4,7 @@
 // sensor registry. SimWorld owns one; tickBehaviors hands it each behavior's requests in call order.
 import { CARGO_CAP_LOAD_BASE, CARGO_KIND_BOX, CARGO_KIND_PALLET, CARGO_KIND_TOTE, DEFAULT_DRESS_OPACITY, cargoRefKey, kindSpawnRef, cargoFriction, cargoView, partChildren, partQuat, unitMembers, unitPieces, unitStart } from '../core/frame'
 import type { FrameDressing } from '../core/frame'
-import { aabbOverlap, assemblyMarks, becomesLocal, bodyAabb, composePose, isAssembled, openSlots, reachesSlot, slotLocal, slotTarget, slotWorld } from '../core/cargoAssembly'
+import { aabbOverlap, assemblyMarks, becomesLocal, bodyAabb, composePose, isAssembled, openSlots, reachesSlot, slotFacing, slotLocal, slotTarget, slotWorld } from '../core/cargoAssembly'
 import type { Pose } from '../core/cargoAssembly'
 import { cargoPiecesBounds } from '../core/cargoBody'
 import { fitLoad, wrapAnchor } from '../core/cargoWrap'
@@ -273,8 +273,8 @@ export class CargoFlow {
             if (piece.unit && (piece.unit === base.unit || piece.unit.members[0] !== piece)) continue
             const joins = fixed || slot.hold === true
             if (piece.unit && !joins) continue
-            const place = became ? slotFor(slot, composePose(slotLocal(slot), becomesLocal(whole))) : slot
             const b = bodies[i]!
+            const place = slotFacing(at.quat, became ? slotFor(slot, composePose(slotLocal(slot), becomesLocal(whole))) : slot, b.quat)
             if (!reachesSlot(at.pos, at.quat, place, b.pos, b.quat, b.half)) continue
             if (joins) {
               const alone = !piece.unit
