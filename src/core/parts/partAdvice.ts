@@ -7,7 +7,7 @@ import { drawnElsewhere, emptyBox, growBox, isEmpty, meshLinkBox, meshLinkNodeNa
 import { scriptedArmJoints } from '../flow/robotCarries'
 import { editDistance } from '../editDistance'
 import { evalPartGeometry } from '../geometry/geometryEval'
-import { laneObstructions, portsOffDeck, restDecks, straightBedMisfit, type LanePort } from '../rig/rigDecks'
+import { laneObstructions, portsOffDeck, restDecks, straightBedMisfit, type LaneLoad, type LanePort } from '../rig/rigDecks'
 import { rigIdleJoints, robotDeclOfScript } from '../robot/robotIk'
 import { arrayInstanceDeltas, linkHalfExtents, qApply, resolvedMeshScale, rigWorldPoses, type LinkPose, type RigParams } from '../rig/rigPose'
 import { rigRestExtent } from '../rig/rigExtent'
@@ -52,13 +52,15 @@ const TOL = 0.02
 
 /**
  * The advice for a baked package. `glb` hands over a model asset's bytes, or null when they are not at hand; a mesh
- * link whose model cannot be read is left out of the measure. The package need not be registered.
+ * link whose model cannot be read is left out of the measure. The package need not be registered. `loads` are the
+ * cargo the part is made for, [length, width, height] (m): its lanes are judged for the widest and the tallest, and
+ * without any for the smallest case the app makes.
  */
-export function partAdvice(pkg: PartPackage, glb: (asset: PartAsset) => Uint8Array | null = () => null): PartAdvice {
-  return withProbePackage(pkg, (probe) => adviceFor(probe, glb))
+export function partAdvice(pkg: PartPackage, glb: (asset: PartAsset) => Uint8Array | null = () => null, loads: readonly (readonly [number, number, number])[] = []): PartAdvice {
+  return withProbePackage(pkg, (probe) => adviceFor(probe, glb, loads))
 }
 
-function adviceFor(pkg: PartPackage, glb: (asset: PartAsset) => Uint8Array | null): PartAdvice {
+function adviceFor(pkg: PartPackage, glb: (asset: PartAsset) => Uint8Array | null, loads: readonly (readonly [number, number, number])[]): PartAdvice {
   const advice: PartAdvice = { warnings: [], notes: [] }
   const warn = (text: string): void => void advice.warnings.push(text)
   const failed = (what: string, e: unknown): void => warn(`could not ${what}: ${e instanceof Error ? e.message : String(e)}`)
@@ -338,9 +340,20 @@ function adviceFor(pkg: PartPackage, glb: (asset: PartAsset) => Uint8Array | nul
       // where neighbours join and which is centred on the origin with its surface at y = 0.
       const lanePorts: LanePort[] = partLocalPorts(probe).map((p) => ({ at: [p.x, p.y, p.z], out: [p.outX, p.outZ], width: p.width }))
       if (pkg.conveyor?.bed === 'straight' && fp) lanePorts.push({ at: [0, 0, (fp.z[0] + fp.z[1]) / 2], out: [1, 0], width: fp.z[1] - fp.z[0] })
-      for (const o of laneObstructions(rig, defaults, lanePorts)) {
+      const load: LaneLoad | undefined = loads.length > 0 ? { width: Math.max(...loads.map((l) => l[1])), height: Math.max(...loads.map((l) => l[2])) } : undefined
+      const sized = load ? `the ${round(load.width)} m wide, ${round(load.height)} m high load` : 'a case'
+      for (const o of laneObstructions(rig, defaults, lanePorts, load)) {
         if (o.past !== undefined) {
           warn(`link "${o.link}" is solid up to y = ${round(o.topY)}, just under the top of the conveying link "${o.deck}" (y = ${round(o.surfaceY)}), and ${o.past > 1e-4 ? `reaches ${round(o.past)} m past an end of the deck` : 'ends at an end of the deck'}: cargo rides a few mm into a deck, so cargo coming on from a neighbour catches on its end. Lower it 10 mm or more under the deck top, or set \`collision: 'none'\` if it is only drawn`)
+          continue
+        }
+        if (o.free !== undefined) {
+          const left = o.free < 0.001 ? 'with the wall across from it closes it: no cargo gets by' : `leaves ${round(o.free)} m of it: ${load ? `${sized} does not fit` : 'less than half the lane'}`
+          warn(`link "${o.link}" comes ${round(o.inset)} m into the lane of the conveying link "${o.deck}" from its side${o.hang !== undefined ? `, ${round(o.hang)} m over its top,` : ''} and ${left}. Move it out of the lane, or set \`collision: 'none'\` if it is only drawn${load ? '' : '. Check with the load the part is made for: --load <length>x<width>x<height>'}`)
+          continue
+        }
+        if (o.hang !== undefined) {
+          warn(`link "${o.link}" hangs ${round(o.hang)} m over the conveying link "${o.deck}" (top at y = ${round(o.surfaceY)}), inside its lane: ${sized} runs into it. Raise it, move it out of the lane, or set \`collision: 'none'\` if it is only drawn`)
           continue
         }
         warn(`link "${o.link}" is solid up to y = ${round(o.topY)} inside the lane of the conveying link "${o.deck}" (top at y = ${round(o.surfaceY)}): cargo on the deck runs into it. Lower it to the deck top, move it out of the lane, or set \`collision: 'none'\` if it is only drawn`)

@@ -1502,10 +1502,14 @@ The decks move the cargo, and the model's own belt, drums and rollers stand stil
 - a shaft the program positions, or whose angle the script needs (an arm, an indexing wheel): a link of its own
   (`keepNode`) on a revolute joint with a `servo`.
 
-`check-part` also warns about a fixed solid that stands up through a deck inside its lane. A machine body boxed a
-few millimetres taller than its belt stops every load, and the run only shows a jam. Lower the box to the deck's
-top or move it out of the lane. A wall that comes in from one side of the lane and stands more than 3 cm above the
-deck is read as a guide and passed. Which edges are sides and which are ends comes from the way cargo runs: along each
+`check-part` also warns about a solid in a deck's lane that the cargo runs into. A machine body boxed a few
+millimetres taller than its belt stops every load, and the run only shows a jam. Lower the box to the deck's top or
+move it out of the lane. Only the part of a solid over the deck, up to the cargo's height, is measured, and the
+cargo is the `--load` given (the smallest case the app makes, 0.1 m high, when none is). A solid hanging lower than
+the cargo is tall counts. A wall that comes in from one side of the lane and stands more than 3 cm above the deck is
+a guide: it counts when the lane it leaves, less any wall from the other side beside it, is narrower than the cargo
+(narrower than half the lane, with no `--load`). A deck a joint moves (a turntable's) is judged at rest with the
+solids the same joint carries. The trial says the same of each solid its load stopped against. Which edges are sides and which are ends comes from the way cargo runs: along each
 port whose line crosses the deck, and along X through a straight bed. A deck with neither runs along its longer side.
 
 ## Params

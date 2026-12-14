@@ -21,7 +21,7 @@ import { registerPackage, withProbePackage } from '../../core/parts/partRegistry
 import { resolvePartParams } from '../../core/parts/partScript'
 import { PROJECT_VERSION, type ProjectJSON } from '../../core/project/project'
 import { cargoRows, type CargoRow } from '../../core/project/projectProbe'
-import { restDecks } from '../../core/rig/rigDecks'
+import { laneSolids, restDecks, type LaneLoad } from '../../core/rig/rigDecks'
 import { linkHalfExtents, qApply, qConjugate, rigWorldPoses, type RigParams } from '../../core/rig/rigPose'
 import { rigSolids } from '../../core/rig/rigSolids'
 import { createSdkPart } from '../../core/scene/scene'
@@ -191,6 +191,18 @@ export function trialPart(Jolt: Parameters<typeof runProjectTest>[0], pkg: PartP
     const hi = [at[0] + hx - SLACK, top + height, at[1] + hz - SLACK]
     return [...new Set(solids.filter((b) => [0, 1, 2].every((i) => b.min[i]! < hi[i]! && b.max[i]! > lo[i]!)).map((b) => b.link))]
   }
+  // The solids in a conveying lane for a load of this size, walls from one side included, to say of a link the load
+  // stopped against where it stands in the lane
+  const lanePorts = [entry, ...exits].flatMap((g) => (g ? [{ at: g.at, out: g.out, width: g.width }] : []))
+  const laneNote = (load: LaneLoad): ((touched: string) => string) => {
+    const inLane = new Map(laneSolids(geo, defaults, lanePorts, load).map((s) => [`part (${s.link})`, s]))
+    return (touched) => {
+      const s = inLane.get(touched)
+      if (!s) return touched
+      const where = s.free !== undefined ? `${mm(s.inset)} mm into the lane of "${s.deck}" from its side, ${s.free < 0.001 ? 'closing it' : `leaving ${mm(s.free)} mm`}` : `in the lane of "${s.deck}"`
+      return `${touched}, ${where}${s.hang !== undefined ? `, ${mm(s.hang)} mm over its top` : ''}`
+    }
+  }
   const signals = Object.entries(pkg.params ?? {}).flatMap(([key, s]) => (s.type === 'tag' && s.dir === 'in' && (s.stType === undefined || s.stType === 'BOOL') ? [key] : []))
   // The part stands on the floor, raised further when that leaves its deck near the floor (a deck-top origin with
   // drawn legs). Positions are reported in the part's own frame.
@@ -234,6 +246,7 @@ export function trialPart(Jolt: Parameters<typeof runProjectTest>[0], pkg: PartP
         continue
       }
       const start = clear.at
+      const lane = laneNote({ width: 2 * (place.along === 0 ? clear.hz : clear.hx), height })
       const once = (held: readonly string[]): { text: string; moved: boolean } => {
         const part = createSdkPart(tried, 'part', [0, lift, 0])
         const tags = held.map((key, i) => {
@@ -305,7 +318,7 @@ export function trialPart(Jolt: Parameters<typeof runProjectTest>[0], pkg: PartP
             ? `ended on the deck "${deck.name}" at ${at}${exits.length > 0 ? ', short of every outfeed' : ''}`
             : `ended off the decks at ${at}${touching.includes('floor') ? ', on the floor' : ''}${exits.length > 0 ? ', not by an outfeed' : ''}`
         const tilt = last.tiltDeg >= 5 ? `, tilted ${last.tiltDeg} deg` : ''
-        const also = others.length > 0 && deck ? `, touching ${others.join(', ')}` : ''
+        const also = others.length > 0 && deck ? `, touching ${others.map(lane).join('; ')}` : ''
         return { text: `${seat}, ${travel}, ${end}${tilt}${also}${facts.length > 0 ? `. Flow facts: ${facts.join('; ')}` : ''}`, moved }
       }
 

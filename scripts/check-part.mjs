@@ -204,7 +204,7 @@ try {
     const advice = partAdvice(pkg, (a) => {
       if (a.data) return Buffer.from(a.data, 'base64')
       return a.url && existsSync(join(repo, 'public', a.url)) ? readFileSync(join(repo, 'public', a.url)) : null
-    })
+    }, loads)
     report.summary = {
       id: pkg.id,
       name: pkg.name,

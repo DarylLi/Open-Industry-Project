@@ -96,7 +96,7 @@ describe('a conveying part tried alone', () => {
     }
     const texts = trialPart(Jolt, narrow, [cargo[0]!, { name: 'pack', pkg: sized(0.16, 0.22, 0.12) }]).map((n) => n.text)
     expect(texts).toHaveLength(2)
-    expect(texts[0]).toMatch(/^a case set on the deck "deck" at the infeed end with nothing wired .* short of every outfeed, touching part \(guideA\), part \(guideB\)/)
+    expect(texts[0]).toMatch(/^a case set on the deck "deck" at the infeed end with nothing wired .* short of every outfeed, touching part \(guideA\), in the lane of "deck"; part \(guideB\), in the lane of "deck"/)
     expect(texts[1]).toMatch(/^a pack set on the deck "deck" at the infeed end .* left by the outfeed end/)
   })
 

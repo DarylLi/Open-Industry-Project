@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { laneObstructions, portsOffDeck, straightBedMisfit } from './rigDecks'
+import { laneObstructions, laneSolids, portsOffDeck, straightBedMisfit } from './rigDecks'
 import type { RigGeometry, RigJoint, RigLink } from '../parts/partPackage'
 
 // a deck 2 m long and 0.6 m wide with its top at y = 0.4
@@ -122,6 +122,82 @@ describe('laneObstructions', () => {
   it('reports a thin plate wholly inside the lane, and not one that only touches the edge', () => {
     expect(laneObstructions(rig([box('plate', [0.01, 0.5, 0.3], [0, 0.25, 0])]), {})).toHaveLength(1)
     expect(laneObstructions(rig([box('strip', [2, 0.405, 0.05], [0, 0.2025, 0.315])]), {})).toEqual([])
+  })
+
+  it('reports a solid hanging low over the lane, with the gap under it', () => {
+    // a frame beam across the lane 45 mm over the deck top
+    const found = laneObstructions(rig([box('beam', [0.2, 0.1, 0.8], [0, 0.495, 0])]), {})
+    expect(found.map((o) => o.link)).toEqual(['beam'])
+    expect(found[0]!.hang).toBeCloseTo(0.045, 9)
+    // 0.15 m over it every case the app makes passes under
+    expect(laneObstructions(rig([box('beam', [0.2, 0.1, 0.8], [0, 0.6, 0])]), {})).toEqual([])
+  })
+
+  it('reports a solid hanging lower than the load is tall', () => {
+    const beam = box('beam', [0.2, 0.1, 0.8], [0, 0.6, 0])
+    // 0.15 m over the deck: a 0.2 m high load runs into it, a 0.12 m one passes under
+    expect(laneObstructions(rig([beam]), {}, [], { width: 0.3, height: 0.2 })[0]!.hang).toBeCloseTo(0.15, 9)
+    expect(laneObstructions(rig([beam]), {}, [], { width: 0.3, height: 0.12 })).toEqual([])
+  })
+
+  it('reports a wall from one side that leaves less of the lane than the load is wide', () => {
+    // a guide 0.1 m into the 0.6 m lane leaves 0.5 m
+    const guide = box('guide', [0.4, 0.2, 0.2], [0, 0.5, 0.3])
+    const wide = laneObstructions(rig([guide]), {}, [], { width: 0.55, height: 0.3 })
+    expect(wide.map((o) => o.link)).toEqual(['guide'])
+    expect(wide[0]!.free).toBeCloseTo(0.5, 9)
+    expect(laneObstructions(rig([guide]), {}, [], { width: 0.45, height: 0.3 })).toEqual([])
+    // with no load, a lane narrowed to less than half: the box drawn round a curved rail, from the side edge to 5 cm
+    // short of the other
+    expect(laneObstructions(rig([box('arc', [0.3, 0.485, 0.6], [0, 0.2425, 0.05])]), {}).map((o) => o.link)).toEqual(['arc'])
+  })
+
+  it('takes the walls on both sides of the lane together where they stand beside each other', () => {
+    // two guides 0.12 m in, one from each side: 0.36 m left between them, and none where they stand apart
+    const a = box('a', [0.4, 0.2, 0.2], [0, 0.5, 0.28])
+    const b = box('b', [0.4, 0.2, 0.2], [0, 0.5, -0.28])
+    expect(laneObstructions(rig([a, b]), {}, [], { width: 0.4, height: 0.3 }).map((o) => [o.link, Math.round(o.free! * 1000)])).toEqual([
+      ['a', 360],
+      ['b', 360],
+    ])
+    expect(laneObstructions(rig([a, b]), {}, [], { width: 0.34, height: 0.3 })).toEqual([])
+    const apart = box('b', [0.4, 0.2, 0.2], [0.6, 0.5, -0.28])
+    expect(laneObstructions(rig([a, apart]), {}, [], { width: 0.4, height: 0.3 })).toEqual([])
+  })
+
+  it('measures a turned solid only where it is over the deck', () => {
+    // a bar turned 45 deg in plan over the deck's corner: its box along the deck's axes reaches far into the lane, the
+    // bar itself only at the corner
+    const corner = box('corner', [0.4, 0.2, 0.05], [1.0, 0.5, 0.3], { rotation: [0, Math.PI / 4, 0] })
+    const [s] = laneSolids(rig([corner]), {}, [], { width: 0.3, height: 0.3 })
+    expect(s!.inset).toBeLessThan(0.05)
+  })
+
+  it('judges a deck a joint turns with the frame it turns with, at rest', () => {
+    // a turntable: the deck and its frame boxes on a table a revolute joint turns, and a fixed post beside the table
+    const turntable = (more: RigLink[]): RigGeometry => ({
+      kind: 'rig',
+      links: [{ name: 'table', shape: { kind: 'frame' }, offset: [0, 0, 0] }, box('top', [1.6, 0.04, 0.8], [0, 0.38, 0], { conveys: true, parent: 'table' }), ...more],
+      joints: [{ name: 'turn', link: 'table', type: 'revolute', axis: [0, 1, 0], min: 0, max: Math.PI / 2 }],
+    })
+    // a frame box 3.8 mm proud of the deck top, turning with it
+    const proud = box('rim', [1.6, 0.1038, 0.1], [0, 0.3519, 0.3], { parent: 'table' })
+    expect(laneObstructions(turntable([proud]), {}).map((o) => o.link)).toEqual(['rim'])
+    // a solid the table does not carry moves apart from the deck, as a stop blade does
+    expect(laneObstructions(turntable([box('post', [0.1, 0.5, 0.1], [0, 0.25, 0])]), {})).toEqual([])
+  })
+})
+
+describe('laneSolids', () => {
+  it('lists a wall the lane check passes, with how far across the lane it reaches, the lane it leaves and how high over the deck it starts', () => {
+    // a guide hung 45 mm over the deck, 94 mm in from its side
+    const walls = laneSolids(rig([box('guide', [0.4, 0.1, 0.1], [0, 0.495, 0.256])]), {})
+    expect(walls).toHaveLength(1)
+    expect(walls[0]).toMatchObject({ link: 'guide', deck: 'deck', wall: true })
+    expect(walls[0]!.inset).toBeCloseTo(0.094, 9)
+    expect(walls[0]!.free).toBeCloseTo(0.506, 9)
+    expect(walls[0]!.hang).toBeCloseTo(0.045, 9)
+    expect(laneObstructions(rig([box('guide', [0.4, 0.1, 0.1], [0, 0.495, 0.256])]), {})).toEqual([])
   })
 })
 
