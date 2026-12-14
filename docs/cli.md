@@ -113,7 +113,8 @@ a part throws.
   `--focus` is a close-up of a part-local sphere.
 - **`npm run shot-project -- <project-folder> [--at t,...] [--when tag=value[&tag=value...][+s],...] [--until t] [--tags tag,...] [--test <file-or-name>] [--parts id,...] [--focus x,y,z,r] [--views iso,top,front,side] [--clip from-to] [--fps n] [--beside earlier.mp4]`** -
   PNG views of a project's scene through the real renderer, framed on its parts (a building is left out of the
-  frame), written to `<project-folder>/shots/` or `--out <dir>`. A file there from an earlier run is replaced, and
+  frame). Every view but `top` keeps the camera under the roof of the hall the parts stand in, as the app frames
+  them, so a long line is seen from inside and may not fit whole; `--focus` frames one area. Written to `<project-folder>/shots/` or `--out <dir>`. A file there from an earlier run is replaced, and
   the output says which. `--at` adds a set at each sim time: the project is played, held and stepped to that time, so the cargo and
   the machines are where a test at that time finds them. `--test` applies that test's `inputs` on the way, for a
   line that waits for Start. Each input stands until the test's next one for that tag, as in `test-project`, so a

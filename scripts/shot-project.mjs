@@ -37,7 +37,9 @@
 //   - RUN: the controller's own Play, Pause and stepBy({ until }), the toolbar's Step. A test input is written with
 //     writePlcValue, as typing a value into the running program does.
 //   - FRAME: as shot-part: the world box of every visible mesh of the framed parts, a perspective camera fitted to
-//     its bounding sphere. iso = from (+X, +Y, +Z), top = from +Y (X right), front = from +Z, side = from +X.
+//     its bounding sphere. iso = from (+X, +Y, +Z), top = from +Y (X right), front = from +Z, side = from +X. The
+//     views but top frame the parts with the app's own focusOn, which keeps the camera under the roof of the hall
+//     they stand in (a building part, or the hall drawn behind a scene with none), so a long line is seen from inside.
 //
 // A project's copy of a part the app ships is drawn as the app's own: those ids are the registry's.
 //
@@ -339,7 +341,7 @@ try {
     const v = ALL_VIEWS[name]
     aimedAt = name
     await page.evaluate(
-      ([box, az, el]) => {
+      ([box, az, el, ids]) => {
         const view = window.__oip.view
         const cam = view.camera
         const c = box.min.map((m, k) => (m + box.max[k]) / 2)
@@ -349,15 +351,21 @@ try {
         const d = (r / Math.sin(Math.min(vfov, hfov) / 2)) * 1.08
         const A = (az * Math.PI) / 180
         const E = (el * Math.PI) / 180
-        const p = [c[0] + d * Math.cos(E) * Math.sin(A), c[1] + d * Math.sin(E), c[2] + d * Math.cos(E) * Math.cos(A)]
+        const dir = [Math.cos(E) * Math.sin(A), Math.sin(E), Math.cos(E) * Math.cos(A)]
         if (cam.near > r * 0.05) {
           cam.near = Math.max(0.001, r * 0.05)
           cam.updateProjectionMatrix()
         }
         if (view.controls && view.controls.minDistance > d * 0.5) view.controls.minDistance = d * 0.5
-        view.setCameraPose({ px: p[0], py: p[1], pz: p[2], tx: c[0], ty: c[1], tz: c[2] }, { instant: true })
+        // A roof hides itself only from a camera looking down steeper than 80 deg, so a lower view frames the parts
+        // as the app does, from under the roof of the hall they stand in
+        if (ids && el < 80) {
+          view.focusOn(ids, { instant: true, from: dir })
+          return
+        }
+        view.setCameraPose({ px: c[0] + d * dir[0], py: c[1] + d * dir[1], pz: c[2] + d * dir[2], tx: c[0], ty: c[1], tz: c[2] }, { instant: true })
       },
-      [box, v.az, v.el],
+      [box, v.az, v.el, focus ? null : framed],
     )
   }
   const shoot = async (box, suffix) => {
