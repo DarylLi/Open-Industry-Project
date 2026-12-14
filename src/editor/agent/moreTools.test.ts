@@ -159,6 +159,19 @@ describe('agent tools: part definitions', () => {
     expect(registryRevision()).toBe(rev)
   })
 
+  it('check_part judges the lanes for the load it is given', async () => {
+    const c = ctx()
+    // a deck 0.6 m wide with a guide 0.1 m into its lane: 0.5 m left
+    const deck = { name: 'deck', shape: { kind: 'box', size: [2, 0.1, 0.6] }, offset: [0, 0.35, 0], conveys: true }
+    const guide = { name: 'guide', shape: { kind: 'box', size: [0.4, 0.2, 0.2] }, offset: [0, 0.5, 0.3] }
+    const draft = { manifest: { geometry: { kind: 'rig', links: [deck, guide], joints: [] } }, behavior: 'definePart({ step(ctx) {} })' }
+    const lane = (r: Record<string, unknown>): string[] => ((r.warnings as string[] | undefined) ?? []).filter((w) => w.includes('"guide"'))
+    expect(lane((await ok(c, 'check_part', draft)) as Record<string, unknown>)).toEqual([])
+    expect(lane((await ok(c, 'check_part', { ...draft, load: [0.4, 0.45, 0.3] })) as Record<string, unknown>)).toEqual([])
+    expect(lane((await ok(c, 'check_part', { ...draft, load: [0.4, 0.55, 0.3] })) as Record<string, unknown>)).toEqual([expect.stringContaining('leaves 0.5 m of it: the 0.55 m wide, 0.3 m high load does not fit')])
+    expect(await refused(c, 'check_part', { ...draft, load: [0.4, 0, 0.3] })).toMatch(/'load' must be/)
+  })
+
   it('check_part reports a misspelt manifest field and a script error, and keeps nothing', async () => {
     const c = ctx()
     const typo = (await ok(c, 'check_part', { id: 'agent.lift', manifest: { categry: 'Equipment' } })) as { ok: boolean; schema?: { path: string; message: string }[] }

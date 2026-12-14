@@ -29,6 +29,7 @@ import {
   optNum,
   optObj,
   optStr,
+  optVec3,
   round,
   str,
   type AgentTool,
@@ -84,10 +85,11 @@ async function checkDraft(manifest: PackageManifest, behavior: string): Promise<
  * What core's partAdvice says of a part that bakes, as check-part prints it: the mistakes that load and then do
  * nothing, each with its fix, and where the model and colliders sit against the footprint. A model the app ships is
  * fetched first (shippedAssetCache.ts), since the measure reads its bytes; one that cannot be read is left out of it.
+ * `loads` are the cargo the part is made for, [length, width, height] (m), which its lanes are judged for.
  */
-async function adviceOf(pkg: PartPackage, withFootprint = false): Promise<Record<string, unknown>> {
+async function adviceOf(pkg: PartPackage, withFootprint = false, loads: readonly (readonly [number, number, number])[] = []): Promise<Record<string, unknown>> {
   await warmShippedAssets([pkg])
-  const a = partAdvice(pkg, (asset) => (asset.data !== undefined ? base64ToBytes(asset.data) : (asset.sha256 !== undefined ? shippedAssetBytes(asset.sha256) : undefined) ?? null))
+  const a = partAdvice(pkg, (asset) => (asset.data !== undefined ? base64ToBytes(asset.data) : (asset.sha256 !== undefined ? shippedAssetBytes(asset.sha256) : undefined) ?? null), loads)
   // a draft is not registered, so its footprint comes from the advice, in footprintOf's shape
   const f = withFootprint ? a.footprint : undefined
   const mid = (r: [number, number]): number => round((r[0] + r[1]) / 2)
@@ -481,18 +483,23 @@ export const checkPart: AgentTool = {
     'on success the names of the params the script declares (get_package has each in full), the `footprint` placement ' +
     'and snapping will read, and what the check-part CLI would say of it: `warnings` (a mistake that loads and then ' +
     'does nothing or the wrong thing, each with its fix), `notes` (a choice with another way), and `measured` (where ' +
-    'the model and the colliders sit at rest, to hold against the footprint). Advice never refuses a part.',
+    'the model and the colliders sit at rest, to hold against the footprint). Advice never refuses a part. Give `load`, ' +
+    'the cargo the part is made for, and a guide that leaves the lane narrower than it, or a solid hung lower than it ' +
+    'is tall, is a warning; without it the lanes are judged for the smallest case the app makes.',
   inputSchema: {
     type: 'object',
     properties: {
       id: { type: 'string', description: 'an existing part to start from' },
       manifest: { type: 'object', description: 'manifest fields: name, category, description, attribution, geometry, snap, conveyor, commsParam, holds, materials' },
       behavior: { type: 'string', description: 'the behavior script: a definePart({...}) call' },
+      load: { type: 'array', items: { type: 'number' }, minItems: 3, maxItems: 3, description: 'the cargo the part is made for, [length, width, height] in metres (length along the way it runs)' },
       ...PIECE_PROPERTIES,
     },
     additionalProperties: false,
   },
   run: async (ctx, args) => {
+    const load = optVec3(args, 'load')
+    if (load && !load.every((v) => v > 0)) throw new AgentToolError("'load' must be [length, width, height], each more than 0 (m)")
     const id = optStr(args, 'id')
     const base = id ? packageOrRefuse(ctx, id) : null
     const patch = optObj(args, 'manifest') ?? {}
@@ -506,7 +513,7 @@ export const checkPart: AgentTool = {
       ok: c.pkg !== null && c.schema.length === 0,
       ...(c.schema.length > 0 ? { schema: c.schema } : {}),
       ...(c.diagnostics.length > 0 ? { diagnostics: c.diagnostics } : {}),
-      ...(c.pkg ? { params: Object.keys(c.pkg.params), ...(await adviceOf(c.pkg, true)) } : {}),
+      ...(c.pkg ? { params: Object.keys(c.pkg.params), ...(await adviceOf(c.pkg, true, load ? [load] : [])) } : {}),
     }
   },
 }
