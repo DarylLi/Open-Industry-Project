@@ -70,7 +70,7 @@ A file without a scene `extras.oip` is not sim-ready and is put on a link as any
 | `lamps` | `RigLamp`s on the mesh link that draws the node |
 | `spinNodes` | `MeshNodeSpin`s on the shape of the mesh link that draws the node: rollers and drums that turn with a drive. An entry without `nodes` turns the node itself; one that names a node a joint moves apart from this one is refused |
 | `slideNodes` | `MeshNodeSlide`s, placed as `spinNodes` are: a belt top or a chain that slides with a drive and goes back every `pitch` |
-| `joint` | a `RigJoint` on the node, every field but `link` (its name defaults to the link's) |
+| `joint` | a `RigJoint` on the node, every field but `link` (its name defaults to the link's). A `mimic` follows another node's `joint`: a node turned by `spinNodes` is not a joint and cannot lead one, so a sprocket a follower copies is a `joint` node |
 | `port` | a `PartPort` at the node's position, every field but `at` (its name defaults to the link's) |
 
 A field the import does not know, or the wrong kind of value, is refused with the node's name and the field. The rig

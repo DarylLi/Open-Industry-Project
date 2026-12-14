@@ -601,7 +601,7 @@ export function validateRig(g: { links?: unknown; joints?: unknown; posable?: un
     if (m.offset !== undefined && !isFiniteNum(m.offset)) add(`${at}.offset`, 'mimic.offset must be a finite number')
     const leader = byName.get(m.joint)
     if (!leader || m.joint === j.name) {
-      add(`${at}.joint`, `mimic.joint must name another joint of this rig (got ${JSON.stringify(m.joint)})`)
+      add(`${at}.joint`, `mimic.joint must name another joint of this rig (got ${JSON.stringify(m.joint)}); a node turned by spinNodes is not a joint and cannot lead one`)
       return
     }
     const { chain, loops } = chainOf(j)
