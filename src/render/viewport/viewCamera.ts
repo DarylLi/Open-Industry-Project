@@ -96,6 +96,8 @@ export class CameraNavState {
 export type CameraHost = Pick<
   RenderView,
   | 'applyProjection'
+  | 'backdrop'
+  | 'backdropGroup'
   | 'boxes'
   | 'camTmp'
   | 'camera'
@@ -206,7 +208,7 @@ export function frameBounds(view: CameraHost, entries: readonly Entry[]): { cent
 
 /**
  * Frame these parts (all of them for none). The camera keeps its direction unless `from` gives one, and stays under
- * the roof of a building the parts are inside (shellFraming.ts). With several directions it takes the one from which
+ * the roof of a building the parts are inside, the backdrop hall included (shellFraming.ts). With several directions it takes the one from which
  * the most of the `see` parts are clear of other parts, the first on a tie, and returns which of them stay hidden.
  * `insetBottom` frames the parts in the part of the view a card does not cover.
  */
@@ -267,8 +269,11 @@ export function focusOn(view: CameraHost, ids: readonly string[], opts?: FocusOp
   return sight
 }
 
+/** the scene's parts, and the hall drawn behind a scene with no building of its own while it shows: its roof keeps
+ *  the camera under it as a building part's does */
 function* partsOf(view: CameraHost): Iterable<PartInstance> {
   for (const e of view.entries.values()) yield e.part
+  if (view.backdrop && view.backdropGroup.visible) yield view.backdrop.part
 }
 
 /**
