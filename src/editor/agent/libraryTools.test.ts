@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { partToOippartBytes } from '../../core/parts/partArchive'
-import { partFingerprint } from '../../core/parts/partOrigin'
+import { partFingerprint, withOrigin } from '../../core/parts/partOrigin'
 import { clearPackages } from '../../core/parts/partRegistry'
 import { sha256HexOfBytes } from '../../core/sha256'
 import { buildPackage } from '../../sim/buildPackage'
@@ -96,5 +96,38 @@ describe('the part library tools', () => {
     c.store.setState({ readOnly: true })
     const viewOnly = await callAgentTool(c, 'install_library_part', { id: 'acme.bin' })
     expect(!viewOnly.ok && viewOnly.error).toMatch(/view-only/)
+  })
+})
+
+describe('update_from_app', () => {
+  const conveyor = (v: string) =>
+    buildPackage({ id: 'test.belt', name: 'Belt', geometry: { kind: 'rig', links: [{ name: 'body', shape: { kind: 'box', size: [2, 0.1, 0.6] }, offset: [0, 0, 0] }], joints: [] } }, `definePart({ step() { /* ${v} */ } })`)
+  /** a project holding the app's v1 untouched, after the app has shipped v2 */
+  function project(): AgentToolContext {
+    const c = ctx()
+    const v1 = conveyor('v1')
+    c.store.setState({ bundledPackages: [conveyor('v2')], userPackages: [withOrigin(v1, 'app', partFingerprint(v1))] })
+    return c
+  }
+  const behaviorOf = (c: AgentToolContext) => c.store.getState().userPackages.find((p) => p.id === 'test.belt')!.behavior
+
+  it("takes the app's newer version of a built-in the project holds unchanged", async () => {
+    const c = project()
+    const r = await callAgentTool(c, 'update_from_app', {})
+    expect(r).toMatchObject({ ok: true, value: { updated: ['test.belt'] } })
+    expect(behaviorOf(c)).toContain('v2')
+    // nothing left to take
+    expect(await callAgentTool(c, 'update_from_app', {})).toMatchObject({ ok: true, value: { updated: [] } })
+  })
+
+  it('leaves a copy the project edited unless told to discard the edits', async () => {
+    const c = project()
+    const copy = c.store.getState().userPackages[0]!
+    c.store.setState({ userPackages: [{ ...copy, behavior: 'definePart({ step() { /* mine */ } })' }] })
+    const r = await callAgentTool(c, 'update_from_app', {})
+    expect(r).toMatchObject({ ok: true, value: { updated: [], skipped: [{ id: 'test.belt' }] } })
+    expect(behaviorOf(c)).toContain('mine')
+    expect(await callAgentTool(c, 'update_from_app', { discardEdits: true })).toMatchObject({ ok: true, value: { updated: ['test.belt'] } })
+    expect(behaviorOf(c)).toContain('v2')
   })
 })

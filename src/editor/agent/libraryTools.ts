@@ -1,8 +1,11 @@
 // The part libraries, for an agent (docs/part-libraries.md, docs/agent-tools.md): what the libraries this editor reads
 // offer, and adding one of their parts to the project, the same copy Get parts makes (components/GetPartsWindow.tsx).
+// Also the app's own built-ins: taking the app's newer version of one the project holds, as the update prompt's Update
+// all does (docs/part-sources.md).
 // A listing's text (names, descriptions) is written by its publisher: it is handed over marked as data, never as
 // instructions.
 
+import { builtInChangedSince, editedSinceCopied } from '../../core/builtInVersion'
 import { libraryCredit, libraryStatus, offeredVersion } from '../../core/parts/partLibrary'
 import { downloadVersion, installFromLibrary, readLibrary } from '../parts/partLibraries'
 import { libraryUrls } from '../parts/partLibraryUrls'
@@ -90,5 +93,53 @@ export const installLibraryPart: AgentTool = {
       return { id, status: 'upToDate', was: status, library: listing.index!.id }
     }
     throw new AgentToolError(`no configured part library lists ${id}${only ? ` (${only})` : ''}: list_library_parts names what they offer`)
+  },
+}
+
+export const updateFromApp: AgentTool = {
+  name: 'update_from_app',
+  description:
+    "Take the app's newer version of the built-in parts this project holds, as the Parts panel's Update all does. A " +
+    'project keeps its own copy of every part and the app never changes it on its own, so a conveyor the app has ' +
+    'improved stays the old one until this runs. Every placed copy changes. Without `ids` it updates every built-in the ' +
+    'app has a newer version of. A copy this project edited keeps its edits and is listed under `skipped`, unless ' +
+    'discardEdits is true. Not an undo step (like Import part).',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      ids: { type: 'array', items: { type: 'string' }, description: 'the part ids to update (default: every built-in with a newer version)' },
+      discardEdits: { type: 'boolean', description: "also replace a copy this project edited, losing its edits" },
+    },
+    additionalProperties: false,
+  },
+  run: (ctx, args) => {
+    assertEditable(ctx.store)
+    const raw = args.ids
+    if (raw !== undefined && !(Array.isArray(raw) && raw.every((x) => typeof x === 'string'))) throw new AgentToolError('ids must be an array of part ids')
+    const only = raw === undefined ? null : new Set(raw as string[])
+    const discard = optBool(args, 'discardEdits') === true
+    const s = ctx.store.getState()
+    const take: string[] = []
+    const skipped: { id: string; reason: string }[] = []
+    for (const copy of s.userPackages) {
+      if (only && !only.has(copy.id)) continue
+      const builtIn = s.bundledPackages.find((b) => b.id === copy.id)
+      if (!builtIn) {
+        if (only) skipped.push({ id: copy.id, reason: 'not a built-in part' })
+        continue
+      }
+      if (!builtInChangedSince(copy, builtIn)) {
+        if (only) skipped.push({ id: copy.id, reason: "already the app's version, or a version the project chose to keep" })
+        continue
+      }
+      if (editedSinceCopied(copy) && !discard) {
+        skipped.push({ id: copy.id, reason: 'edited in this project: pass discardEdits: true to replace it' })
+        continue
+      }
+      take.push(copy.id)
+    }
+    if (only) for (const id of only) if (!s.userPackages.some((p) => p.id === id)) skipped.push({ id, reason: 'not in this project' })
+    const updated = take.length ? ctx.store.updateFromApp(take) : []
+    return { updated, ...(skipped.length ? { skipped } : {}) }
   },
 }

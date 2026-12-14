@@ -70,7 +70,7 @@ import { assertTextRuns,
 } from './toolKit'
 import { checkPart, createPart, editPartDefinition, getPartSdk, getPartSource, importModel } from './partTools'
 import { getRobotPose, importRobot, solveRobotPose } from './robotAgentTools'
-import { installLibraryPart, listLibraryParts } from './libraryTools'
+import { installLibraryPart, listLibraryParts, updateFromApp } from './libraryTools'
 import { installShelfPart, listShelfParts, putPartOnShelf } from './shelfTools'
 import { checkProgram, getPou, listPous, setPou, traceTags } from './programTools'
 import { CARGO_LIST_MAX, captureView, deleteTest, duplicatePartsTool, getCargo, undoTool } from './viewTools'
@@ -1134,6 +1134,7 @@ export const AGENT_TOOLS: readonly AgentTool[] = [
   getRobotPose,
   listLibraryParts,
   installLibraryPart,
+  updateFromApp,
   listShelfParts,
   installShelfPart,
   putPartOnShelf,
