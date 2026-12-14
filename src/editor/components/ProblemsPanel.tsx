@@ -78,14 +78,15 @@ function rowAction(p: Problem): string | null {
   return p.parts.length > 0 ? t(M.selectInScene) : null
 }
 
-export function ProblemsPanel({ store, state, controller }: ProblemsPanelProps) {
+export function useProblemsReport({ store, state, controller }: ProblemsPanelProps, background = false) {
+  // A tab count can wait until a drag ends before checking the scene.
+  const settled = useSettled(state.scene.parts, PROGRAM_CHECK_DELAY_MS)
+  const parts = background ? settled : state.scene.parts
   // count bumps on a repeating diagnostic are silent by design (partDiagnostics.ts), so this
   // re-renders when a NEW unique problem appears - not 60x/s while one keeps throwing. The
   // revision doubles as the memo's dependency for the runtime half, which is a mutable module
   // store with no snapshot identity of its own.
   const diagnosticsRev = useSyncExternalStore(subscribeDiagnostics, partDiagnosticsRev)
-  // in the store, so the PLC panel's "Show in Problems" can turn warnings on for a dock that is not mounted yet
-  const showWarnings = state.problemsShowWarnings
   // the program as the checks see it: everything below reads this, not state.stProgram, so the rows,
   // their offsets and the fault match all describe one text
   const program = useSettled(state.stProgram, PROGRAM_CHECK_DELAY_MS)
@@ -111,7 +112,7 @@ export function ProblemsPanel({ store, state, controller }: ProblemsPanelProps) 
   const input = useMemo(
     () =>
       ({
-        parts: state.scene.parts,
+        parts,
         stProgram: program,
         // a program written for a dialect this build does not have is one row, and none of the IEC checks
         stDialect: state.stDialect,
@@ -129,7 +130,7 @@ export function ProblemsPanel({ store, state, controller }: ProblemsPanelProps) 
         plcFault,
         tests,
       }) satisfies Omit<ProblemsInput, 'controller'>,
-    [state.scene, program, state.stDialect, module, moduleProblem, state.packageBuildErrors, state.userPackages, state.bundledPackages, state.simHz, diagnosticsRev, packagesArriving, externalPlc, namedPlcs, state.externalPlc.mainName, plcFault, tests],
+    [parts, program, state.stDialect, module, moduleProblem, state.packageBuildErrors, state.userPackages, state.bundledPackages, state.simHz, diagnosticsRev, packagesArriving, externalPlc, namedPlcs, state.externalPlc.mainName, plcFault, tests],
   )
   // What the program says is worked out in a worker (program/programWorkerClient.ts): checking and compiling it reads
   // all of it, and this runs at every pause in typing and every scene edit. The last report stays up until the next
@@ -154,6 +155,16 @@ export function ProblemsPanel({ store, state, controller }: ProblemsPanelProps) 
       live = false
     }
   }, [input, state.controller, state.stScanMs])
+  return report
+}
+
+export function ProblemsPanel(props: ProblemsPanelProps) {
+  const report = useProblemsReport(props)
+  return <ProblemRows {...props} report={report} />
+}
+
+export function ProblemRows({ store, state, controller, report }: ProblemsPanelProps & { report: ProblemsReport | null }) {
+  const showWarnings = state.problemsShowWarnings
   if (!report) {
     // (not yet `.problems-panel`: that is the panel with its counts and rows, which a reader may wait for)
     return (

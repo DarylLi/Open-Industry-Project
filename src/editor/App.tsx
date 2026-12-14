@@ -21,6 +21,7 @@ import { importBehaviorEditor } from './components/behaviorEditorChunk'
 import { DockColumn } from './components/DockColumn'
 import { DockSlot } from './components/DockSlot'
 import { HistoryPanel } from './components/HistoryPanel'
+import { CompactDock } from './components/CompactDock'
 import { ProblemsPanel } from './components/ProblemsPanel'
 import { Inspector } from './components/Inspector'
 import { PopoutWindow } from './components/PopoutWindow'
@@ -511,6 +512,7 @@ export function App({ store, sim }: AppProps) {
   const [sizes, setSizes] = useState<DockSizes>(readDockSizes)
   // the bottom dock's height per panel, for those someone has dragged (the rest stand at their defaults)
   const [bottomHeights, setBottomHeights] = useState<BottomHeights>(readBottomHeights)
+  const [compactHeights, setCompactHeights] = useState(() => parseBottomHeights({ bottom: readStoredDockSizes().compact }))
   // which dock slot (Left / Right / Bottom) holds each panel - reorganizable
   const [storedLayout, setDockLayout] = useState<DockLayout>(readDockLayout) // what is saved; drawn without the Lesson panel until the project has a tutorial
   // an agent's walkthrough is read in the Lesson panel too, in a project that keeps no tutorial (tutorial/walkthrough.ts)
@@ -534,7 +536,20 @@ export function App({ store, sim }: AppProps) {
   // The project a test run is grading. Cloned at open (see commandUi) so the run is judged against the
   // document as it was when the user asked, not as it drifts while the specs step.
   const [testProject, setTestProject] = useState<ProjectJSON | null>(null)
-  const isMobile = useMediaQuery(MOBILE_QUERY)
+  const narrow = useMediaQuery(MOBILE_QUERY)
+  const compact = useMediaQuery('(pointer: fine) and (min-width: 561px) and (max-width: 1023px) and (min-height: 561px)')
+  const isMobile = narrow && !compact
+  const [compactPanel, setCompactPanel] = useState<DockPanelId | null>(null)
+  const [expanded, setExpanded] = useState(false)
+  const selectCompact = useCallback((panel: DockPanelId | null, maximize = false) => {
+    setCompactPanel(panel)
+    setExpanded(maximize)
+    if (panel === 'st') store.focusStCode()
+  }, [store])
+  useEffect(() => {
+    if ((compactPanel === 'st' && isPoppedOut(dockLayout, 'st')) || (compactPanel === 'lesson' && !lessonWanted))
+      selectCompact(null)
+  }, [compactPanel, dockLayout, lessonWanted, selectCompact])
   // phones are view/select/run only - no part authoring (catalog + transform tools dropped)
   const isPhone = useMediaQuery(PHONE_QUERY)
   // touch (no mouse-look / pointer lock): pilot mode shows its on-screen joystick instead. Matches
@@ -567,13 +582,13 @@ export function App({ store, sim }: AppProps) {
     if (typeof localStorage === 'undefined') return
     const timer = setTimeout(() => {
       try {
-        localStorage.setItem(DOCK_SIZE_KEY, JSON.stringify({ ...sizes, bottom: bottomHeights, version: DOCK_SIZES_VERSION }))
+        localStorage.setItem(DOCK_SIZE_KEY, JSON.stringify({ ...sizes, bottom: bottomHeights, compact: compactHeights, version: DOCK_SIZES_VERSION }))
       } catch {
         // best-effort UI preference
       }
     }, 500)
     return () => clearTimeout(timer)
-  }, [sizes, bottomHeights])
+  }, [sizes, bottomHeights, compactHeights])
 
   useEffect(() => saveDockLayout(storedLayout), [storedLayout])
 
@@ -605,6 +620,8 @@ export function App({ store, sim }: AppProps) {
         setDockLayout(defaultDockLayout())
         setSizes({ ...DEFAULT_SIZES })
         setBottomHeights({})
+        setCompactHeights({})
+        selectCompact(null)
       },
       showShortcuts: () => setSettingsTab('shortcuts'),
       showSettings: () => setSettingsTab('preferences'),
@@ -618,7 +635,7 @@ export function App({ store, sim }: AppProps) {
       // or mutate it"), and a run outlives this call - so clone before handing it to the overlay
       runTests: () => setTestProject(structuredClone(store.snapshotProject())),
     }),
-    [store],
+    [store, selectCompact],
   )
   // Reload PLC Program's enablement reads the controller's attach record, which moves without a store change (an
   // attach, a fault dropping the program): re-render on it, so the menu enablement pushed below still describes it.
@@ -744,7 +761,7 @@ export function App({ store, sim }: AppProps) {
   const restoreDock = useCallback(() => setDockLayout(clearMaximized), [])
   // the panel currently holding the screen (desktop only - mobile puts the docks in drawers,
   // where there's nothing to maximize into)
-  const maxPanel = isMobile ? null : dockLayout.maximized
+  const maxPanel = isMobile || compact ? null : dockLayout.maximized
 
   // Esc restores. Deliberately its own capture-phase listener rather than the controller's
   // keydown, which bails the moment focus is in a text field - and a maximized PLC editor is
@@ -752,18 +769,19 @@ export function App({ store, sim }: AppProps) {
   // needed. It asks keyBelongsToTarget first, so Esc still means "escape" inside CodeMirror, its
   // find panel, the ladder find bar or an input, and only restores when nothing there uses it.
   useEffect(() => {
-    if (!maxPanel) return
+    if (!maxPanel && !(compact && expanded)) return
     const onKey = (e: KeyboardEvent): void => {
       if (e.key !== 'Escape') return
       // the find bars own Escape (it closes them), on their buttons too; this listener runs first, in capture
       if (keyBelongsToTarget(e)) return
       e.preventDefault()
       e.stopPropagation()
-      restoreDock()
+      if (compact) setExpanded(false)
+      else restoreDock()
     }
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)
-  }, [maxPanel, restoreDock])
+  }, [maxPanel, restoreDock, compact, expanded])
 
   // Shift+/ opens the keyboard reference. Its own listener rather than the controller's switch:
   // the dialog is App state, and the controller bails while a drag or a text field owns the keys —
@@ -786,9 +804,13 @@ export function App({ store, sim }: AppProps) {
     () =>
       store.onRevealPanel((panel) => {
         if (store.getState().distractionFree && revealNeedsDocks(dockLayout, panel)) store.toggleDistractionFree()
+        if (compact) {
+          if (!isPoppedOut(dockLayout, panel)) selectCompact(panel)
+          return
+        }
         setDockLayout((l) => revealDockPanel(l, panel))
       }),
-    [store, dockLayout],
+    [store, dockLayout, compact, selectCompact],
   )
 
   // Catalog icons load as static /thumbnails/*.webp (generated by `npm run
@@ -1121,16 +1143,19 @@ export function App({ store, sim }: AppProps) {
   // instead of re-rendering the editor to rebuild this style object (ResizeGutter). React still
   // owns the committed value, which is written into the template's inline fallbacks.
   // the bottom dock stands at the height of the panel in front (dockLayout's BottomHeights), so switching tabs moves it
-  const bottomFront = dockLayout.active.bottom
-  const dockTrack = bottomDockHeight(bottomFront, bottomHeights)
+  const showCompact = compact && !df && !state.presenting && state.mode !== 'pilot'
+  const compactBottom = showCompact && compactPanel && compactPanel !== 'tree' && compactPanel !== 'inspector'
+  const bottomFront = compact ? compactPanel : dockLayout.active.bottom
+  const dockTrack = bottomDockHeight(bottomFront, compact ? compactHeights : bottomHeights)
+  const setHeights = compact ? setCompactHeights : setBottomHeights
   // the bottom dock's height drag, shared by its gutter and the corners where a left column's gutter crosses it
   const bottomResize: ResizeTrack = {
     axis: 'y',
     sign: -1,
-    value: bottomDockOnScreen,
+    value: compact ? gutter => bottomDockOnScreen(gutter) - 38 : bottomDockOnScreen,
     cssVar: dockSizeVar('dock'),
     // the height is the front panel's own: dragging with the PLC in front leaves Parts where it was
-    onResize: (h) => bottomFront && setBottomHeights((b) => ({ ...b, [bottomFront]: Math.round(h) })),
+    onResize: (h) => bottomFront && setHeights((b) => ({ ...b, [bottomFront]: Math.round(h) })),
     min: BOTTOM_MIN,
     max: bottomDockMax,
   }
@@ -1152,16 +1177,18 @@ export function App({ store, sim }: AppProps) {
   )
   const presenting = state.presenting // only the scene (components/PresentOverlay.tsx; its grid is in toolbar.css)
   const appStyle: CSSProperties = {
-    ...(isMobile
+    ...(showCompact
       ? {
           gridTemplateColumns: 'minmax(0, 1fr)',
-          gridTemplateRows: 'auto minmax(0, 1fr)',
-          gridTemplateAreas: '"toolbar" "viewport"',
+          gridTemplateRows: compactBottom && !expanded
+            ? 'auto minmax(0, 1fr) 6px min(var(--dk-dock), 75%) 38px'
+            : 'auto minmax(0, 1fr) 0 0 38px',
+          gridTemplateAreas: '"toolbar" "viewport" "gutd" "bottom" "tabs"',
         }
-      : df
+      : isMobile || compact || df
         ? {
             gridTemplateColumns: 'minmax(0, 1fr)',
-            gridTemplateRows: '48px minmax(0, 1fr)',
+            gridTemplateRows: isMobile || compact ? 'auto minmax(0, 1fr)' : 'minmax(48px, auto) minmax(0, 1fr)',
             gridTemplateAreas: '"toolbar" "viewport"',
           }
         : buildDockGrid(dockLayout, { ...sizes, dock: dockTrack })),
@@ -1170,7 +1197,7 @@ export function App({ store, sim }: AppProps) {
 
   // desktop docks render in the grid; on mobile they move into the drawer below.
   // A maximized panel owns the whole shell, so the docks stand down for it too.
-  const showDocks = !isMobile && !df && !maxPanel && !presenting
+  const showDocks = !isMobile && !compact && !df && !maxPanel && !presenting
 
   // render a movable panel's content for whichever dock slot currently holds it
   const renderDockPanel = (panel: DockPanelId) => {
@@ -1198,7 +1225,7 @@ export function App({ store, sim }: AppProps) {
           />
         )
       case 'st':
-        return controller ? <PlcPanel store={store} state={state} controller={controller} docked onPopoutDocked={() => popoutDock('st')} /> : null
+        return controller ? <PlcPanel store={store} state={state} controller={controller} docked compact={compact} onPopoutDocked={() => popoutDock('st')} /> : null
       case 'history':
         return <HistoryPanel store={store} state={state} />
       case 'problems':
@@ -1280,7 +1307,7 @@ export function App({ store, sim }: AppProps) {
   // bar hidden, the toolbar is the title bar (drag region + room for the window buttons).
   return (
     <div
-      className={`app${isMobile ? ' mobile' : ''}${isPhone ? ' phone' : ''}${DESKTOP_SHELL ? ' desktop-shell' : ''}${DESKTOP_MAC ? ' desktop-mac' : ''}${presenting ? ' presenting' : ''}`}
+      className={`app${narrow ? ' mobile' : ''}${isPhone ? ' phone' : ''}${DESKTOP_SHELL ? ' desktop-shell' : ''}${DESKTOP_MAC ? ' desktop-mac' : ''}${presenting ? ' presenting' : ''}`}
       style={appStyle}
     >
       {!presenting && <Toolbar store={store} state={state} controller={controller} />}
@@ -1310,7 +1337,9 @@ export function App({ store, sim }: AppProps) {
       <div
         className="viewport"
         ref={viewportRef}
-        style={maxPanel ? { visibility: 'hidden' } : undefined}
+        onPointerDownCapture={showCompact && (compactPanel === 'tree' || compactPanel === 'inspector')
+          ? () => selectCompact(null) : undefined}
+        style={maxPanel || (showCompact && expanded) ? { visibility: 'hidden' } : undefined}
         // A part file dropped here is imported and placed where it landed; a model or a robot goes to the Parts dock. Any
         // file drag is taken (names aren't readable until the drop), so the browser never opens a dropped file.
         onDragOver={(e) => {
@@ -1427,6 +1456,12 @@ export function App({ store, sim }: AppProps) {
           />
         </>
       )}
+      {showCompact && <>
+        {compactBottom && !expanded && <ResizeGutter className="gutter gutter-dock" {...bottomResize} />}
+        <CompactDock store={store} state={state} controller={controller}
+          active={compactPanel} maximized={expanded} select={selectCompact}
+          showPlc={showMobilePlc} showLesson={lessonWanted} renderPanel={renderDockPanel} />
+      </>}
       {showMobileChrome && (
         <>
           {/* side drawers are modal (tap-away to close); the Parts sheet stays open
@@ -1485,7 +1520,7 @@ export function App({ store, sim }: AppProps) {
           renders it instead (two live mounts would fight over the same CodeMirror buffer), and if
           it's another one, a fixed-position window at z-index 30 would float over the panel that
           is supposed to own the screen. Restoring brings this window back where it was. */}
-      {!isMobile && controller && isFloating(dockLayout, 'st') && !maxPanel && (
+      {!isMobile && !compact && controller && isFloating(dockLayout, 'st') && !maxPanel && (
         <PlcPanel
           store={store}
           state={state}

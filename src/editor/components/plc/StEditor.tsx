@@ -172,6 +172,7 @@ interface StEditorProps {
    * gates scene edits too, so borrowing it for a layout would quietly make a tablet unable to
    * edit its own scene. This prop only ever narrows THIS panel.
    */
+  compact?: boolean
   viewOnly?: boolean
   /** floating-only: dock the panel into the layout */
   onDock?: () => void
@@ -256,22 +257,22 @@ interface OrganizerPref {
   open: boolean
   width: number
 }
-const ORGANIZER_KEY = 'oip-web/plc-organizer'
+const organizerKey = (compact: boolean) => compact ? 'oip-web/plc-organizer-compact' : 'oip-web/plc-organizer'
 const ORGANIZER_WIDTH = { min: 150, max: 420, initial: 220 }
 /** Below this the panel cannot hold the organizer beside the code: it is drawn over the code, and a pick closes it. */
 const NARROW_BELOW = 560
-function readOrganizerPref(): OrganizerPref {
+function readOrganizerPref(compact: boolean): OrganizerPref {
   try {
-    const v = JSON.parse(localStorage.getItem(ORGANIZER_KEY) ?? 'null') as Partial<OrganizerPref> | null
+    const v = JSON.parse(localStorage.getItem(organizerKey(compact)) ?? 'null') as Partial<OrganizerPref> | null
     const width = typeof v?.width === 'number' && Number.isFinite(v.width) ? v.width : ORGANIZER_WIDTH.initial
-    return { open: typeof v?.open === 'boolean' ? v.open : true, width: Math.min(ORGANIZER_WIDTH.max, Math.max(ORGANIZER_WIDTH.min, width)) }
+    return { open: typeof v?.open === 'boolean' ? v.open : !compact, width: Math.min(ORGANIZER_WIDTH.max, Math.max(ORGANIZER_WIDTH.min, width)) }
   } catch {
-    return { open: true, width: ORGANIZER_WIDTH.initial }
+    return { open: !compact, width: ORGANIZER_WIDTH.initial }
   }
 }
-function saveOrganizerPref(p: OrganizerPref): void {
+function saveOrganizerPref(p: OrganizerPref, compact: boolean): void {
   try {
-    localStorage.setItem(ORGANIZER_KEY, JSON.stringify(p))
+    localStorage.setItem(organizerKey(compact), JSON.stringify(p))
   } catch {
     // not remembered: the next visit opens on the defaults
   }
@@ -367,7 +368,7 @@ const grip: CSSProperties = {
   background: 'linear-gradient(135deg, transparent 0 7px, light-dark(#a0a4aa, #5b5f66) 7px 8px, transparent 8px 10px, light-dark(#a0a4aa, #5b5f66) 10px 11px, transparent 11px)',
 }
 
-export function StEditor({ store, state, controller, docked = false, viewOnly = false, onDock, onMaximize, onPopout, boundsRef, onPopoutDocked, onReturnToDock }: StEditorProps): ReactElement {
+export function StEditor({ store, state, controller, docked = false, compact = false, viewOnly = false, onDock, onMaximize, onPopout, boundsRef, onPopoutDocked, onReturnToDock }: StEditorProps): ReactElement {
   // the floating window (plcPanelWindow.ts)
   const { geom, collapsed, floatRef, header: headerDrag, grip: gripDrag } = usePlcPanelWindow(docked, boundsRef)
   // position + size persist together; default clears the top-left spatial toolbar
@@ -463,7 +464,7 @@ export function StEditor({ store, state, controller, docked = false, viewOnly = 
   }
   // The organizer beside the code: whether it is shown and how wide (remembered), and whether the panel is too narrow to
   // hold it beside the code, when it is drawn OVER the code instead and starts closed.
-  const [organizer, setOrganizer] = useState(readOrganizerPref)
+  const [organizer, setOrganizer] = useState(() => readOrganizerPref(compact))
   const [narrow, setNarrow] = useState(false)
   const narrowRef = useRef(narrow)
   narrowRef.current = narrow
@@ -678,7 +679,7 @@ export function StEditor({ store, state, controller, docked = false, viewOnly = 
 
   const setOrganizerPref = (next: OrganizerPref): void => {
     setOrganizer(next)
-    saveOrganizerPref(next)
+    saveOrganizerPref(next, compact)
   }
   const toggleOrganizer = (): void => {
     if (narrow) setOverlayOpen((o) => !o)
@@ -810,12 +811,12 @@ export function StEditor({ store, state, controller, docked = false, viewOnly = 
       setOrganizer((cur) => {
         if (cur.open) return cur
         const next = { ...cur, open: true }
-        saveOrganizerPref(next)
+        saveOrganizerPref(next, compact)
         return next
       })
     setRevealTasks((n) => n + 1)
   }
-  // showTasks reads refs and state updaters only, so the first render's is as good as any
+  // Each layout mounts its own editor, so compact stays fixed for this subscription.
   useEffect(() => store.onRevealStOrganizer(showTasks), [store])
   // where the reader is, for the agent's get_context (plcReading.ts); read from refs, so it is current when asked
   const readingRef = useRef({ blocks, activeBlock })
@@ -950,7 +951,7 @@ export function StEditor({ store, state, controller, docked = false, viewOnly = 
   const onOrgResizeUp = (e: ReactPointerEvent<HTMLDivElement>): void => {
     orgResize.current = null
     if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId)
-    setOrganizer((cur) => (saveOrganizerPref(cur), cur))
+    setOrganizer((cur) => (saveOrganizerPref(cur, compact), cur))
   }
 
   // A click on this panel's dock tab: take the keyboard, but only in the text view. The ladder sheet and the organizer

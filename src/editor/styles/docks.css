@@ -306,3 +306,81 @@
   cursor: ns-resize;
 }
 
+
+/* Compact desktop keeps the tabs below the panel so a double click stays on the same tab. */
+.compact-tabs {
+  grid-area: tabs;
+  display: flex;
+  align-items: stretch;
+  padding-inline: 4px;
+  border-top: 1px solid var(--panel-edge);
+  background: var(--panel);
+}
+.compact-tabs button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-width: 34px;
+  padding: 0 9px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-dim);
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+}
+.compact-tabs button:hover { background: var(--control-low); color: var(--text); }
+.compact-tabs button[aria-pressed="true"] {
+  background: var(--selected);
+  color: var(--text-strong);
+  box-shadow: inset 0 -2px var(--accent);
+}
+.compact-tabs button span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.compact-tabs [data-dock-tab] svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.compact-tabs b {
+  padding: 1px 5px;
+  border-radius: 10px;
+  background: var(--control);
+  font-size: 11px;
+  color: var(--warn);
+}
+.compact-expand { margin-left: auto; }
+.compact-more {
+  position: fixed;
+  inset: auto 6px 42px auto;
+  margin: 0;
+  padding: 4px;
+  background: var(--panel);
+  border: 1px solid var(--panel-edge);
+  border-radius: 6px;
+  box-shadow: 0 6px 20px #0004;
+}
+.compact-more button { width: 100%; justify-content: flex-start; height: 34px; }
+.compact-panel { grid-area: bottom; }
+.compact-panel[data-expanded="true"] { grid-area: viewport; }
+.compact-tabs .dock-event-armed, .compact-tabs .dock-event-count { flex: none; margin: 0; }
+.compact-side {
+  grid-area: viewport;
+  justify-self: start;
+  display: flex;
+  min-height: 0;
+  width: min(44vw, 320px);
+  z-index: 33;
+  background: var(--panel);
+  box-shadow: 0 0 16px #0003;
+}
+.compact-side[data-panel="inspector"] { justify-self: end; }

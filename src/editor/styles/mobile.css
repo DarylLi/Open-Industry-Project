@@ -404,3 +404,10 @@
   }
 }
 
+
+/* Keep the timeline close button beside the scrubber on narrow desktops. */
+@media (min-width: 561px) and (max-width: 880px) {
+  .rec-strip[data-review="false"] { flex-wrap: nowrap; }
+  .rec-strip[data-review="false"] .rec-status { flex: 0 1 auto; min-width: 0; flex-wrap: nowrap; min-height: 0; }
+  .rec-strip[data-review="false"] .rec-status span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+}

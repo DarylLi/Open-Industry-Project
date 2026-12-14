@@ -389,6 +389,24 @@
           border-top: 1px solid light-dark(#e0e2e5, #2e3136);
         }
       }
+      @media (pointer: fine) and (min-width: 561px) and (max-width: 1023px) and (min-height: 561px) {
+        #boot-skeleton {
+          grid-template-columns: minmax(0, 1fr);
+          grid-template-rows: 48px minmax(0, 1fr) 38px;
+          grid-template-areas: 'toolbar' 'viewport' 'tabs';
+        }
+        #boot-skeleton :is(.bs-left, .bs-right, .bs-dock, .bs-gutl, .bs-gutr, .bs-gutd) {
+          display: none;
+        }
+        #boot-skeleton .bs-tabbar {
+          display: block;
+          position: static;
+          grid-area: tabs;
+          height: 38px;
+          background: light-dark(#f5f6f7, #202225);
+          border-top: 1px solid light-dark(#e0e2e5, #2e3136);
+        }
+      }
     </style>
   </head>
   <body>
