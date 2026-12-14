@@ -331,7 +331,7 @@ function adviceFor(pkg: PartPackage, glb: (asset: PartAsset) => Uint8Array | nul
       if (j.type !== 'revolute') continue
       // a joint may turn more than once (a drum, a spool), so only a whole number past a turn reads as degrees
       const over = (['min', 'max'] as const).filter((k) => typeof j[k] === 'number' && Math.abs(j[k]) > TURN && Number.isInteger(j[k]) && !j.servo?.modulo)
-      if (over.length > 0) warn(`joint "${j.name}": ${over.map((k) => `${k} ${j[k]}`).join(', ')} is more than a full turn; a revolute joint's limits are in radians. If you meant degrees, that is ${over.map((k) => `${k} ${asRad(j[k])}`).join(', ')}`)
+      if (over.length > 0) warn(`joint "${j.name}": ${over.map((k) => `${k} ${j[k]}`).join(', ')} is more than a full turn; a revolute joint's limits are in radians. If you meant degrees, that is ${over.map((k) => `${k} ${asRad(j[k])}`).join(', ')}. A joint that turns without end is a servo with \`modulo\` 2π, run with \`ctx.servos[name].moveVelocity(...)\`, and a joint that follows it by \`mimic\` turns on with it`)
     }
 
     try {
